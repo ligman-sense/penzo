@@ -11,6 +11,12 @@ const CandidateProfile = require('../models/CandidateProfile');
 const VolunteerProfile = require('../models/VolunteerProfile');
 const { candidateCompletion, volunteerCompletion } = require('./profileCompletion');
 const { REQUEST_STATUS_LABEL } = require('./requestStateMachine');
+const { listOpenOpportunities, listInterests } = require('./interestService');
+const {
+  ensureRequestPublicId,
+  toVolunteerInvitationDTO,
+  toVolunteerAssignmentDTO,
+} = require('./volunteerRedactionService');
 
 function maskMobile(e164) {
   if (!e164 || typeof e164 !== 'string' || e164.length < 6) return e164 || '';
@@ -63,17 +69,22 @@ async function getDashboard(userId, role) {
         activeRequests,
         confirmedArrangements: assignments.length,
       },
-      recentRequests: recentRequests.map((r) => ({
-        id: r._id.toString(),
-        reference: r.reference,
-        status: r.status,
-        statusLabel: REQUEST_STATUS_LABEL[r.status] || r.status,
-        createdAt: r.createdAt,
-        examination: r.examinationId ? {
-          name: r.examinationId.name || r.examinationId.title,
-          authority: r.examinationId.authority,
-        } : null,
-      })),
+      recentRequests: recentRequests.map((r) => {
+        const examTitle = r.examinationName || r.examinationId?.name || r.examinationId?.title || null;
+        return {
+          id: r._id.toString(),
+          publicId: r.publicId || null,
+          reference: r.reference,
+          status: r.status,
+          statusLabel: REQUEST_STATUS_LABEL[r.status] || r.status,
+          createdAt: r.createdAt,
+          examinationName: examTitle,
+          examination: (r.examinationId || examTitle) ? {
+            name: examTitle,
+            authority: r.examinationId?.authority || '',
+          } : null,
+        };
+      }),
       upcomingExaminations: upcomingExams.map((e) => ({
         id: e._id.toString(),
         slug: e.slug,
@@ -82,47 +93,65 @@ async function getDashboard(userId, role) {
         startsOn: e.startsOn,
         isFeatured: e.isFeatured,
       })),
-      confirmedAssignments: assignments.map((a) => ({
-        id: a._id.toString(),
-        startsAt: a.startsAt,
-        endsAt: a.endsAt,
-        examination: a.requestId?.examinationId ? {
-          name: a.requestId.examinationId.name || a.requestId.examinationId.title,
-        } : null,
-      })),
+      confirmedAssignments: assignments.map((a) => {
+        const examTitle =
+          a.requestId?.examinationName ||
+          a.requestId?.examinationId?.name ||
+          a.requestId?.examinationId?.title ||
+          null;
+        return {
+          id: a._id.toString(),
+          allocationId: a.allocationId || null,
+          startsAt: a.startsAt,
+          endsAt: a.endsAt,
+          examination: examTitle ? { name: examTitle } : null,
+        };
+      }),
       proposedMatches,
     };
   } else {
+    // STRICTLY REDACTED VOLUNTEER DASHBOARD:
+    // Never include examination names, titles, authorities, slugs, or candidate PII.
     const vp = await VolunteerProfile.findOne({ userId });
     const completion = volunteerCompletion(vp, user);
 
-    const [activeInterests, availabilityCount, commitments, upcomingExams, pendingInvitations] = await Promise.all([
+    const [
+      activeInterests,
+      availabilityCount,
+      commitments,
+      completedSessions,
+      openOpportunitiesResult,
+      recentInterestsList,
+      pendingInvitations,
+      upcomingCommitments,
+    ] = await Promise.all([
       VolunteerInterest.countDocuments({ volunteerId: userId, status: 'ACTIVE' }),
       VolunteerAvailability.countDocuments({ volunteerId: userId, status: 'OPEN' }),
       ConfirmedAssignment.countDocuments({ volunteerId: userId, status: 'CONFIRMED' }),
-      Examination.find({ status: 'PUBLISHED' })
-        .sort({ isFeatured: -1, startsOn: 1 })
-        .limit(4),
+      ConfirmedAssignment.countDocuments({ volunteerId: userId, status: 'COMPLETED' }),
+      listOpenOpportunities(userId, { page: 1, pageSize: 10 }),
+      listInterests(userId),
       MatchProposal.find({ volunteerId: userId, status: 'PROPOSED' })
         .populate({
           path: 'requestId',
-          populate: { path: 'examinationId', select: 'name title authority startsOn locations' },
+          select: '_id publicId status language city examDate slotStart slotEnd timeZone sessionId examinationId venue',
+          populate: { path: 'examinationId', select: 'startsOn endsOn sessions' },
         })
         .sort({ createdAt: -1 }),
+      ConfirmedAssignment.find({ volunteerId: userId, status: 'CONFIRMED' })
+        .populate({
+          path: 'requestId',
+          select: '_id publicId status language city examDate slotStart slotEnd timeZone sessionId examinationId venue',
+          populate: { path: 'examinationId', select: 'startsOn endsOn sessions' },
+        })
+        .sort({ startsAt: 1 })
+        .limit(5),
     ]);
 
-    const recentInterests = await VolunteerInterest.find({ volunteerId: userId, status: 'ACTIVE' })
-      .populate('examinationId', 'name title slug authority startsOn')
-      .sort({ updatedAt: -1 })
-      .limit(5);
-
-    const upcomingCommitments = await ConfirmedAssignment.find({ volunteerId: userId, status: 'CONFIRMED' })
-      .populate({
-        path: 'requestId',
-        populate: { path: 'examinationId', select: 'name title authority' },
-      })
-      .sort({ startsAt: 1 })
-      .limit(5);
+    await Promise.all([
+      ...pendingInvitations.map((p) => (p.requestId ? ensureRequestPublicId(p.requestId) : null)),
+      ...upcomingCommitments.map((c) => (c.requestId ? ensureRequestPublicId(c.requestId) : null)),
+    ]);
 
     return {
       user: {
@@ -134,55 +163,20 @@ async function getDashboard(userId, role) {
       },
       completion,
       stats: {
+        openOpportunitiesCount: openOpportunitiesResult.openCount,
         activeInterests,
         openAvailabilitySlots: availabilityCount,
         confirmedCommitments: commitments,
+        completedSessions,
       },
-      recentInterests: recentInterests.map((i) => ({
-        id: i._id.toString(),
-        examination: i.examinationId ? {
-          id: i.examinationId._id.toString(),
-          name: i.examinationId.name || i.examinationId.title,
-          authority: i.examinationId.authority,
-          startsOn: i.examinationId.startsOn,
-        } : null,
-      })),
-      upcomingCommitments: upcomingCommitments.map((c) => ({
-        id: c._id.toString(),
-        startsAt: c.startsAt,
-        endsAt: c.endsAt,
-        examination: c.requestId?.examinationId ? {
-          name: c.requestId.examinationId.name || c.requestId.examinationId.title,
-          authority: c.requestId.examinationId.authority,
-        } : null,
-      })),
-      upcomingExaminations: upcomingExams.map((e) => ({
-        id: e._id.toString(),
-        slug: e.slug,
-        name: e.name || e.title,
-        authority: e.authority,
-        startsOn: e.startsOn,
-        isFeatured: e.isFeatured,
-      })),
-      invitations: pendingInvitations.map((p) => ({
-        id: p._id.toString(),
-        matchReference: p.matchReference,
-        score: p.score,
-        adminNote: p.adminNote,
-        examination: p.requestId?.examinationId ? {
-          id: p.requestId.examinationId._id?.toString(),
-          name: p.requestId.examinationId.name || p.requestId.examinationId.title,
-          authority: p.requestId.examinationId.authority,
-          startsOn: p.requestId.examinationId.startsOn,
-          locations: p.requestId.examinationId.locations,
-        } : null,
-        request: p.requestId ? {
-          id: p.requestId._id?.toString(),
-          reference: p.requestId.reference,
-          language: p.requestId.language,
-          city: p.requestId.city,
-        } : null,
-      })),
+      openOpportunities: openOpportunitiesResult.items,
+      recentInterests: recentInterestsList.filter((i) => i.status !== 'WITHDRAWN').slice(0, 5),
+      upcomingCommitments: upcomingCommitments.map((c) =>
+        toVolunteerAssignmentDTO(c, c.requestId, c.requestId?.examinationId)
+      ),
+      invitations: pendingInvitations.map((p) =>
+        toVolunteerInvitationDTO(p, p.requestId, p.requestId?.examinationId)
+      ),
     };
   }
 }

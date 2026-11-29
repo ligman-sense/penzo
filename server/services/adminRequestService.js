@@ -10,13 +10,20 @@ const { notify } = require('./notificationService');
 const { assertTransition, REQUEST_STATUS_LABEL } = require('./requestStateMachine');
 const { HttpError } = require('../utils/httpError');
 const { escapeRegex } = require('../utils/regex');
+const { ensureRequestPublicId, DEFAULT_TIME_ZONE } = require('./volunteerRedactionService');
 
 async function listRequests({ page = 1, pageSize = 20, status, search, examinationId } = {}) {
   const query = {};
   if (status) query.status = status;
   if (examinationId) query.examinationId = examinationId;
   if (search && typeof search === 'string' && search.trim()) {
-    query.reference = new RegExp(escapeRegex(search.trim()), 'i');
+    const reg = new RegExp(escapeRegex(search.trim()), 'i');
+    query.$or = [
+      { reference: reg },
+      { publicId: reg },
+      { examinationName: reg },
+      { city: reg },
+    ];
   }
 
   const [items, total] = await Promise.all([
@@ -46,20 +53,28 @@ async function listRequests({ page = 1, pageSize = 20, status, search, examinati
         session = exam.sessions[0];
       }
 
-      const examStartsOn = exam?.startsOn || session?.startsAt || null;
+      const examStartsOn = r.examDate || r.slotStart || session?.startsAt || exam?.startsOn || null;
+      const examEndsOn = r.slotEnd || session?.endsAt || exam?.endsOn || null;
+      const examTitle = r.examinationName || exam?.name || exam?.title || null;
 
       return {
         id: r._id.toString(),
+        publicId: r.publicId || null,
         reference: r.reference,
         status: r.status,
         statusLabel: REQUEST_STATUS_LABEL[r.status] || r.status,
         language: r.language,
         city: r.city,
+        examDate: examStartsOn,
+        slotStart: r.slotStart || session?.startsAt || exam?.startsOn || null,
+        slotEnd: examEndsOn,
+        timeZone: r.timeZone || DEFAULT_TIME_ZONE,
         createdAt: r.createdAt,
-        examination: exam ? {
-          id: exam._id.toString(),
-          name: exam.name || exam.title,
-          authority: exam.authority || exam.conductingBody || '',
+        examinationName: examTitle,
+        examination: (exam || examTitle) ? {
+          id: exam ? exam._id.toString() : null,
+          name: examTitle,
+          authority: exam?.authority || exam?.conductingBody || '',
           startsOn: examStartsOn,
         } : null,
         session: session ? {
@@ -70,10 +85,10 @@ async function listRequests({ page = 1, pageSize = 20, status, search, examinati
           endsAt: session.endsAt,
         } : (examStartsOn ? {
           id: 'default',
-          name: 'General Session',
-          label: 'General Session',
-          startsAt: examStartsOn,
-          endsAt: exam?.endsOn || examStartsOn,
+          name: 'Scheduled Slot',
+          label: 'Scheduled Slot',
+          startsAt: r.slotStart || examStartsOn,
+          endsAt: examEndsOn || examStartsOn,
         } : null),
         candidate: {
           id: r.candidateId ? r.candidateId._id.toString() : null,
@@ -118,28 +133,36 @@ async function getRequest(id) {
     session = exam.sessions[0];
   }
 
-  const examStartsOn = exam?.startsOn || session?.startsAt || null;
+  const examStartsOn = r.examDate || r.slotStart || session?.startsAt || exam?.startsOn || null;
+  const examEndsOn = r.slotEnd || session?.endsAt || exam?.endsOn || null;
+  const examTitle = r.examinationName || exam?.name || exam?.title || null;
   const activeConfirmed = assignments.find((a) => a.status === 'CONFIRMED');
 
   return {
     id: r._id.toString(),
+    publicId: r.publicId || null,
     reference: r.reference,
     status: r.status,
     statusLabel: REQUEST_STATUS_LABEL[r.status] || r.status,
     language: r.language,
     city: r.city,
+    examDate: examStartsOn,
+    slotStart: r.slotStart || session?.startsAt || exam?.startsOn || null,
+    slotEnd: examEndsOn,
+    timeZone: r.timeZone || DEFAULT_TIME_ZONE,
     venue: r.venue || null,
     requirements: r.requirements,
     cancelReason: r.cancelReason,
     createdAt: r.createdAt,
     submittedAt: r.submittedAt,
-    examination: exam ? {
-      id: exam._id.toString(),
-      name: exam.name || exam.title,
-      authority: exam.authority || exam.conductingBody || '',
-      slug: exam.slug,
+    examinationName: examTitle,
+    examination: (exam || examTitle) ? {
+      id: exam ? exam._id.toString() : null,
+      name: examTitle,
+      authority: exam?.authority || exam?.conductingBody || '',
+      slug: exam?.slug || null,
       startsOn: examStartsOn,
-      endsOn: exam.endsOn || session?.endsAt || null,
+      endsOn: examEndsOn,
     } : null,
     session: session ? {
       id: session._id.toString(),
@@ -149,10 +172,10 @@ async function getRequest(id) {
       endsAt: session.endsAt,
     } : (examStartsOn ? {
       id: 'default',
-      name: 'General Session',
-      label: 'General Session',
-      startsAt: examStartsOn,
-      endsAt: exam?.endsOn || examStartsOn,
+      name: 'Scheduled Slot',
+      label: 'Scheduled Slot',
+      startsAt: r.slotStart || examStartsOn,
+      endsAt: examEndsOn || examStartsOn,
     } : null),
     candidate: r.candidateId ? {
       id: r.candidateId._id.toString(),
@@ -225,6 +248,7 @@ async function updateRequestStatus(id, toStatus, reason, { adminId, ip } = {}) {
   request.status = toStatus;
   if (toStatus === 'CANCELLED') {
     request.cancelReason = reason || null;
+    request.openForVolunteerInterest = false;
 
     // Release any active confirmed assignment
     const activeAssignment = await ConfirmedAssignment.findOne({ requestId: id, status: 'CONFIRMED' });
@@ -235,14 +259,14 @@ async function updateRequestStatus(id, toStatus, reason, { adminId, ip } = {}) {
       activeAssignment.cancelReason = reason || 'Cancelled by administrator';
       await activeAssignment.save();
 
-      await request.populate('examinationId');
-      const examName = request.examinationId?.name || request.examinationId?.title || 'Examination';
+      const publicId = await ensureRequestPublicId(request);
 
+      // STRICTLY REDACTED volunteer notification (NO exam name)
       await notify({
         userId: activeAssignment.volunteerId,
         type: 'ASSIGNMENT_CANCELLED',
         title: 'Scribe Assignment Cancelled',
-        body: `The scribe allocation for ${examName} has been cancelled by an administrator. Reason: ${reason || 'Administrative decision'}.`,
+        body: `The scribe allocation for Opportunity ${publicId || activeAssignment.allocationId || ''} has been cancelled by an administrator. Reason: ${reason || 'Administrative decision'}.`,
         linkPath: '/volunteer/commitments.html',
         requestId: id,
       });
@@ -318,7 +342,9 @@ async function updateRequestVenue(id, venueData, { adminId, ip } = {}) {
 
   // If match was already proposed or confirmed, notify candidate and volunteer
   if (isChanged && ['MATCH_PROPOSED', 'VOLUNTEER_ACCEPTED', 'CONFIRMED'].includes(request.status)) {
-    const examName = request.examinationId?.name || 'Examination';
+    const examName = request.examinationName || request.examinationId?.name || request.examinationId?.title || 'Examination';
+    const publicId = await ensureRequestPublicId(request);
+
     await notify({
       userId: request.candidateId,
       type: 'VENUE_UPDATED',
@@ -332,11 +358,12 @@ async function updateRequestVenue(id, venueData, { adminId, ip } = {}) {
       status: { $in: ['PROPOSED', 'INVITED', 'ACCEPTED', 'CANDIDATE_CONFIRMED'] },
     });
     if (activeProposal && activeProposal.volunteerId) {
+      // STRICTLY REDACTED volunteer notification (NO exam name)
       await notify({
         userId: activeProposal.volunteerId,
         type: 'VENUE_UPDATED',
-        title: 'Examination Venue Updated',
-        body: `Important: The examination venue for ${examName} has been updated to: ${request.venue.centreName}, ${request.venue.city}. Please review your commitment.`,
+        title: 'Reporting Venue Updated',
+        body: `Important: The venue for Opportunity ${publicId} has been updated to: ${request.venue.centreName}, ${request.venue.city}. Please review your commitment details.`,
         linkPath: '/volunteer/commitments.html',
       });
     }
@@ -390,7 +417,8 @@ async function updateReportingDetails(id, reportingData, { adminId, ip } = {}) {
   if (!request) throw HttpError.notFound('Associated scribe request not found.');
 
   const exam = request.examinationId;
-  const examName = exam ? (exam.name || exam.title) : 'Examination';
+  const examName = request.examinationName || (exam ? (exam.name || exam.title) : 'Examination');
+  const publicId = await ensureRequestPublicId(request);
 
   // Ensure Allocation ID is generated if not yet present
   if (!assignment.allocationId) {
@@ -424,12 +452,12 @@ async function updateReportingDetails(id, reportingData, { adminId, ip } = {}) {
     requestId: request._id,
   });
 
-  // Notify Volunteer
+  // Notify Volunteer (STRICTLY REDACTED: NO exam name)
   await notify({
     userId: assignment.volunteerId,
     type: 'REPORTING_DETAILS_UPDATED',
-    title: 'Examination Reporting Details Updated',
-    body: `Reporting details for ${examName} (Allocation ID: ${assignment.allocationId}) have been updated. Reporting Time: ${assignment.reportingTime}, Meeting Point: ${assignment.meetingPoint}. Please check your confirmed commitments.`,
+    title: 'Scribe Reporting Details Updated',
+    body: `Reporting details for Opportunity ${publicId} (Allocation ID: ${assignment.allocationId}) have been updated. Reporting Time: ${assignment.reportingTime}, Meeting Point: ${assignment.meetingPoint}. Please check your confirmed commitments.`,
     linkPath: '/volunteer/commitments.html',
     requestId: request._id,
   });

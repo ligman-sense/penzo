@@ -46,6 +46,8 @@ const {
 const {
   findPotentialMatches,
   proposeMatch,
+  approveMatch,
+  rejectMatch,
   allocateScribe,
   listAllVolunteerInterests,
   listAllMatches,
@@ -283,6 +285,34 @@ adminRouter.post(
 );
 
 adminRouter.post(
+  '/requests/:id/approve-match',
+  asyncHandler(async (req, res) => {
+    const { volunteerId, interestId, note, isOverride, overrideJustification, reportingTime, meetingPoint, reportingInstructions } = req.body;
+    ok(res, await approveMatch(req.params.id, volunteerId, {
+      interestId,
+      reportingTime,
+      meetingPoint,
+      reportingInstructions,
+      adminNote: note,
+      isOverride,
+      overrideJustification,
+    }, { adminId: req.auth.admin._id, ip: req.ip }));
+  })
+);
+
+adminRouter.post(
+  '/requests/:id/reject-match',
+  asyncHandler(async (req, res) => {
+    const { volunteerId, interestId, reason } = req.body || {};
+    ok(res, await rejectMatch(req.params.id, volunteerId, reason, {
+      adminId: req.auth.admin._id,
+      ip: req.ip,
+      interestId,
+    }));
+  })
+);
+
+adminRouter.post(
   '/requests/:id/allocate',
   asyncHandler(async (req, res) => {
     const { volunteerId, note, isOverride, overrideJustification, reportingTime, meetingPoint, reportingInstructions } = req.body;
@@ -341,8 +371,8 @@ adminRouter.get(
   asyncHandler(async (req, res) => {
     const page = parseInt(req.query.page || '1', 10);
     const pageSize = parseInt(req.query.pageSize || '20', 10);
-    const { examinationId, search } = req.query;
-    const { items, total } = await listAllVolunteerInterests({ page, pageSize, examinationId, search });
+    const { examinationId, requestId, status, search } = req.query;
+    const { items, total } = await listAllVolunteerInterests({ page, pageSize, examinationId, requestId, status, search });
     ok(res, items, pageMeta(page, pageSize, total));
   })
 );

@@ -21,11 +21,23 @@ function hasScheduleOverlap(startA, endA, startB, endB) {
  * Extract startsAt and endsAt from an examination and optional session.
  * Defaults to a 4-hour window if endsAt/endsOn is not explicitly specified.
  */
-function getExamTimeRange(exam, session = null) {
-  if (!exam) return { startsAt: null, endsAt: null };
-
+function getExamTimeRange(exam, session = null, request = null) {
   let startsAt = null;
   let endsAt = null;
+
+  if (request && request.slotStart) {
+    startsAt = new Date(request.slotStart);
+    endsAt = request.slotEnd ? new Date(request.slotEnd) : new Date(startsAt.getTime() + 4 * 60 * 60 * 1000);
+    return { startsAt, endsAt };
+  }
+
+  if (!exam) {
+    if (request && request.examDate) {
+      startsAt = new Date(request.examDate);
+      endsAt = new Date(startsAt.getTime() + 4 * 60 * 60 * 1000);
+    }
+    return { startsAt, endsAt };
+  }
 
   if (session && session.startsAt) {
     startsAt = new Date(session.startsAt);
@@ -44,15 +56,21 @@ function getExamTimeRange(exam, session = null) {
 /**
  * Extract start and end Date objects for an exam or session with 3.5 hour default.
  */
-function getScheduleWindow(exam, session) {
+function getScheduleWindow(exam, session, request = null) {
   let start = null;
   let end = null;
 
-  if (session) {
+  if (request) {
+    if (request.slotStart) start = new Date(request.slotStart);
+    else if (request.examDate) start = new Date(request.examDate);
+    if (request.slotEnd) end = new Date(request.slotEnd);
+  }
+
+  if (!start && session) {
     if (session.startsAt) start = new Date(session.startsAt);
     else if (session.date) start = new Date(session.date);
 
-    if (session.endsAt) end = new Date(session.endsAt);
+    if (!end && session.endsAt) end = new Date(session.endsAt);
   }
 
   if (!start && exam) {
@@ -73,8 +91,8 @@ function getScheduleWindow(exam, session) {
 /**
  * Check if a volunteer has any confirmed assignment that overlaps with the given exam/session window.
  */
-async function checkVolunteerConflict(volunteerId, exam, session, excludeAssignmentId = null) {
-  const { start, end } = getScheduleWindow(exam, session);
+async function checkVolunteerConflict(volunteerId, exam, session, excludeAssignmentId = null, request = null) {
+  const { start, end } = getScheduleWindow(exam, session, request);
   if (!start || !end) {
     return { hasConflict: false };
   }
@@ -172,14 +190,14 @@ async function findVolunteerScheduleConflict(volunteerId, options = {}) {
     const req = p.requestId;
     if (!req) continue;
     const exam = req.examinationId;
-    if (!exam) continue;
+    if (!exam && !req.slotStart && !req.examDate) continue;
 
     let pSession = null;
-    if (exam.sessions && req.sessionId) {
+    if (exam && exam.sessions && req.sessionId) {
       pSession = exam.sessions.id(req.sessionId) || exam.sessions.find((s) => s._id.toString() === req.sessionId.toString());
     }
 
-    const { startsAt: pStart, endsAt: pEnd } = getExamTimeRange(exam, pSession);
+    const { startsAt: pStart, endsAt: pEnd } = getExamTimeRange(exam, pSession, req);
     if (hasScheduleOverlap(sTime, eTime, pStart, pEnd)) {
       return {
         hasConflict: true,

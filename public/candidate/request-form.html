@@ -76,10 +76,16 @@
             <h3 style="margin-bottom: 1.25rem;">Request Details</h3>
 
             <div class="form-group">
-              <label for="examination-select" class="form-label">Examination *</label>
+              <label for="examination-select" class="form-label">Examination Catalog (or select Other) *</label>
               <select id="examination-select" name="examinationId" class="form-select" required>
                 <option value="">Select an examination</option>
               </select>
+            </div>
+
+            <div class="form-group">
+              <label for="examination-name" class="form-label">Examination Name / Title *</label>
+              <input type="text" id="examination-name" name="examinationName" class="form-input" placeholder="e.g. UPSC Civil Services Prelims 2026" required>
+              <span class="form-hint">Stored for your records and authorized administrators only. Never visible to volunteer scribes.</span>
             </div>
 
             <div class="form-group" id="session-group">
@@ -87,6 +93,26 @@
               <select id="session-select" name="sessionId" class="form-select">
                 <option value="">Select session</option>
               </select>
+            </div>
+
+            <div class="grid grid-cols-3" style="gap: 1rem;">
+              <div class="form-group">
+                <label for="exam-date" class="form-label">Examination Date *</label>
+                <input type="date" id="exam-date" name="examDate" class="form-input" required>
+              </div>
+              <div class="form-group">
+                <label for="slot-start-time" class="form-label">Start Time *</label>
+                <input type="time" id="slot-start-time" name="slotStartTime" class="form-input" value="09:30" required>
+              </div>
+              <div class="form-group">
+                <label for="slot-end-time" class="form-label">End Time *</label>
+                <input type="time" id="slot-end-time" name="slotEndTime" class="form-input" value="12:30" required>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="time-zone" class="form-label">Time Zone</label>
+              <input type="text" id="time-zone" name="timeZone" class="form-input" value="Asia/Kolkata">
             </div>
 
             <!-- Official Venues Dropdown (populated when exam has predefined locations) -->

@@ -4,20 +4,20 @@ import { api } from '../api.js';
 import { initTheme } from '../theme.js';
 import { initNavigation } from '../navigation.js';
 import { updateUnreadCount, showError, showSuccess } from '../notifications.js';
-import { formatDate, renderStatusBadge, escapeHtml, renderPagination, setLoading, getQueryParam, setQueryParam } from '../utils.js';
+import { formatDate, formatTime, escapeHtml, renderPagination, setLoading, getQueryParam, setQueryParam } from '../utils.js';
 
 // ─── State ────────────────────────────────────────────────────────────────────
 let _page       = 1;
 let _totalPages = 1;
 
 // ─── DOM refs ─────────────────────────────────────────────────────────────────
-const tableWrap = document.getElementById('interests-table-wrap');
-const listEl    = document.getElementById('interests-list');
-const emptyEl   = document.getElementById('interests-empty');
-const errorEl   = document.getElementById('interests-error');
+const tableWrap  = document.getElementById('interests-table-wrap');
+const listEl     = document.getElementById('interests-list');
+const emptyEl    = document.getElementById('interests-empty');
+const errorEl    = document.getElementById('interests-error');
 const errorMsgEl = document.getElementById('interests-error-msg');
-const retryBtn  = document.getElementById('interests-retry-btn');
-const paginEl   = document.getElementById('pagination');
+const retryBtn   = document.getElementById('interests-retry-btn');
+const paginEl    = document.getElementById('pagination');
 
 // ─── Init ─────────────────────────────────────────────────────────────────────
 (async () => {
@@ -41,7 +41,17 @@ const paginEl   = document.getElementById('pagination');
   await loadInterests();
 })();
 
-// ─── Load Interests ───────────────────────────────────────────────────────────
+function formatSlotWindow(item) {
+  const datePart = item.examDate || item.slotStart ? formatDate(item.examDate || item.slotStart) : 'Date TBD';
+  const startT = item.slotStart ? formatTime(item.slotStart) : '';
+  const endT = item.slotEnd ? formatTime(item.slotEnd) : '';
+  const tz = item.timeZone || 'IST';
+  if (startT && endT) return `${datePart} · ${startT} – ${endT} (${tz})`;
+  if (startT) return `${datePart} · ${startT} (${tz})`;
+  return datePart;
+}
+
+// ─── Load Interests (Strictly Redacted) ───────────────────────────────────────
 async function loadInterests() {
   if (tableWrap) {
     tableWrap.hidden = false;
@@ -95,12 +105,11 @@ async function loadInterests() {
     }
 
     if (listEl) {
-      listEl.innerHTML = interests.map(i => renderInterestItem(i)).join('');
+      listEl.innerHTML = interests.map((i) => renderInterestItem(i)).join('');
       attachWithdrawHandlers();
     }
 
     if (paginEl) renderPagination(paginEl, { page: _page, totalPages: _totalPages }, goToPage);
-
   } catch (err) {
     if (tableWrap) {
       tableWrap.hidden = true;
@@ -119,32 +128,44 @@ async function loadInterests() {
   }
 }
 
-// ─── Render Interest Item (Aligned Table Rows) ────────────────────────────────
-function renderInterestItem(interest) {
-  const examId = interest.examinationId || interest.examination?.id || interest.examination?._id;
-  const canWithdraw = !['CONFIRMED', 'COMPLETED', 'WITHDRAWN'].includes(interest.status);
+function getBadgeCls(status) {
+  if (status === 'APPROVED') return 'badge--green';
+  if (status === 'REJECTED') return 'badge--red';
+  if (status === 'WITHDRAWN') return 'badge--gray';
+  return 'badge--amber';
+}
 
-  return `<tr data-interest-id="${escapeHtml(examId || '')}">
-    <td data-label="Examination">
-      <strong style="color: var(--color-text); font-size: 0.95rem;">${escapeHtml(interest.examination?.name || 'Unknown Exam')}</strong>
+// ─── Render Redacted Interest Row ─────────────────────────────────────────────
+function renderInterestItem(interest) {
+  const reqId = interest.requestId || '';
+  const canWithdraw = interest.status === 'ACTIVE' && Boolean(reqId);
+  const slotStr = formatSlotWindow(interest);
+  const locStr = interest.location || interest.city || 'Location TBD';
+  const langStr = (interest.languages && interest.languages.length ? interest.languages.join(', ') : interest.language) || '—';
+
+  return `<tr data-interest-id="${escapeHtml(interest.id || '')}">
+    <td data-label="Request ID">
+      <strong style="color: var(--color-text); font-size: 0.92rem;">Scribe Request</strong>
+      ${reqId ? `<div><code style="font-size: 0.8rem; color: var(--color-primary);">${escapeHtml(reqId)}</code></div>` : ''}
     </td>
-    <td data-label="Authority" style="color: var(--color-text-secondary); font-size: 0.88rem;">
-      ${escapeHtml(interest.examination?.authority || '—')}
+    <td data-label="Location" style="color: var(--color-text-secondary); font-size: 0.88rem;">
+      ${escapeHtml(locStr)}
     </td>
-    <td data-label="Exam Date" style="white-space: nowrap; font-size: 0.88rem;">
-      ${formatDate(interest.examination?.startsOn)}
+    <td data-label="Required Language" style="font-size: 0.88rem;">
+      ${escapeHtml(langStr)}
     </td>
-    <td data-label="Registered On" style="white-space: nowrap; color: var(--color-text-muted); font-size: 0.85rem;">
-      ${formatDate(interest.registeredAt || interest.createdAt)}
+    <td data-label="Date & Time Slot" style="font-size: 0.85rem;">
+      ${escapeHtml(slotStr)}
     </td>
     <td data-label="Status">
-      ${renderStatusBadge(interest.status)}
+      <span class="badge ${getBadgeCls(interest.status)}">${escapeHtml(interest.statusLabel || interest.status)}</span>
+      ${interest.adminDecisionReason ? `<div style="font-size: 0.76rem; color: var(--color-text-muted); margin-top: 0.2rem;">${escapeHtml(interest.adminDecisionReason)}</div>` : ''}
     </td>
     <td data-label="Action" style="text-align: right; white-space: nowrap;">
       ${canWithdraw ? `
-        <button type="button" class="btn btn--danger btn--sm withdraw-btn" 
-                data-exam-id="${escapeHtml(examId || '')}"
-                aria-label="Withdraw interest for ${escapeHtml(interest.examination?.name || '')}">
+        <button type="button" class="btn btn--danger btn--sm withdraw-btn"
+                data-request-id="${escapeHtml(reqId)}"
+                aria-label="Withdraw interest for request ${escapeHtml(reqId)}">
           Withdraw
         </button>` : '<span style="font-size: 0.85rem; color: var(--color-text-muted);">—</span>'}
     </td>
@@ -153,17 +174,18 @@ function renderInterestItem(interest) {
 
 // ─── Withdraw Handlers ────────────────────────────────────────────────────────
 function attachWithdrawHandlers() {
-  listEl?.querySelectorAll('.withdraw-btn').forEach(btn => {
+  listEl?.querySelectorAll('.withdraw-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const examId = btn.dataset.examId;
-      if (!confirm('Are you sure you want to withdraw your interest for this exam?')) return;
+      const reqId = btn.dataset.requestId;
+      if (!reqId) return;
+      if (!confirm('Are you sure you want to withdraw your interest for this scribe request?')) return;
 
       setLoading(btn, true, 'Withdrawing…');
 
       try {
-        await api.delete(`/interests/${examId}`);
+        await api.delete(`/interests/requests/${encodeURIComponent(reqId)}`);
         showSuccess('Interest withdrawn successfully.');
-        await loadInterests(); // Refresh list
+        await loadInterests();
       } catch (err) {
         showError(err.message || 'Failed to withdraw interest.');
         setLoading(btn, false);

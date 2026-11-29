@@ -88,7 +88,7 @@ async function loadRequests() {
         <tr>
           <td data-label="Examination">
             <a href="/candidate/request-details.html?id=${r.id}" class="link" style="font-weight: 700; color: var(--color-text); text-decoration: none;">
-              ${escapeHtml(r.examination?.name || 'Unknown Exam')}
+              ${escapeHtml(r.examinationName || r.examination?.name || 'Unknown Exam')}
             </a>
             ${r.examination?.authority ? `<div style="font-size: 0.8rem; color: var(--color-text-muted); margin-top: 0.15rem;">${escapeHtml(r.examination.authority)}</div>` : ''}
             ${r.allocationId ? `<div style="display: inline-block; font-size: 0.72rem; color: var(--color-primary); font-family: var(--font-mono, monospace); font-weight: 700; margin-top: 0.25rem; background: var(--color-surface-2); padding: 1px 6px; border-radius: 4px; border: 1px solid var(--color-border);">ID: ${escapeHtml(r.allocationId)}</div>` : ''}

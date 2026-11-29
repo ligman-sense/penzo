@@ -15,8 +15,13 @@ let _allExams = [];
 // ─── DOM refs ─────────────────────────────────────────────────────────────────
 const form            = document.getElementById('scribe-request-form');
 const examSelect      = document.getElementById('examination-select');
+const examNameInput   = document.getElementById('examination-name');
 const sessionSelect   = document.getElementById('session-select');
 const sessionGroup    = document.getElementById('session-group');
+const examDateInput   = document.getElementById('exam-date');
+const slotStartInput  = document.getElementById('slot-start-time');
+const slotEndInput    = document.getElementById('slot-end-time');
+const timeZoneInput   = document.getElementById('time-zone');
 const cityInput       = document.getElementById('city');
 const languageInput   = document.getElementById('language');
 const reqTextarea     = document.getElementById('requirements');
@@ -95,8 +100,10 @@ async function loadExaminations() {
     _allExams = Array.isArray(res.data) ? res.data : (res.data?.examinations || res.data?.items || []);
 
     if (examSelect) {
-      examSelect.innerHTML = '<option value="">Select an examination</option>' +
-        _allExams.map(e => `<option value="${e.id}">${escapeHtml(e.name)} (${escapeHtml(e.authority)})</option>`).join('');
+      examSelect.innerHTML =
+        '<option value="">Select an examination</option>' +
+        _allExams.map((e) => `<option value="${e.id}">${escapeHtml(e.name)} (${escapeHtml(e.authority)})</option>`).join('') +
+        '<option value="__OTHER__">Other / Enter Custom Examination Name</option>';
     }
 
     // Check query params for examId or exam slug
@@ -132,11 +139,56 @@ async function loadExaminations() {
 }
 
 // ─── Select Examination ───────────────────────────────────────────────────────
+function syncSlotInputsFromIso(startIso, endIso) {
+  if (!startIso) return;
+  const s = new Date(startIso);
+  if (isNaN(s.getTime())) return;
+  if (examDateInput) {
+    examDateInput.value = s.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  }
+  if (slotStartInput) {
+    slotStartInput.value = s.toLocaleTimeString('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+  }
+  if (endIso && slotEndInput) {
+    const e = new Date(endIso);
+    if (!isNaN(e.getTime())) {
+      slotEndInput.value = e.toLocaleTimeString('en-GB', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+    }
+  }
+}
+
 async function selectExam(examId) {
   if (!examId) {
     _selectedExam = null;
+    if (examNameInput) examNameInput.value = '';
     if (summaryContent) summaryContent.innerHTML = '<p class="empty-state">Please select an examination above.</p>';
     if (sessionSelect) sessionSelect.innerHTML = '<option value="">Select session</option>';
+    return;
+  }
+
+  if (examId === '__OTHER__') {
+    _selectedExam = null;
+    if (examNameInput) {
+      examNameInput.value = '';
+      examNameInput.focus();
+    }
+    if (sessionGroup) sessionGroup.style.display = 'none';
+    if (sessionSelect) sessionSelect.innerHTML = '<option value="">Custom date/time slot</option>';
+    if (summaryContent) {
+      summaryContent.innerHTML =
+        '<p class="empty-state">Enter your examination name, date, time slot, and venue details below.</p>';
+    }
+    renderOfficialVenues({ locations: [] });
     return;
   }
 
@@ -145,12 +197,16 @@ async function selectExam(examId) {
   try {
     const { data } = await api.get(`/public/examinations/${examId}`);
     _selectedExam = data.examination || data;
+    if (examNameInput) examNameInput.value = _selectedExam.name || _selectedExam.title || '';
+    syncSlotInputsFromIso(_selectedExam.startsOn, _selectedExam.endsOn);
     renderExamSummary(_selectedExam);
     renderSessionOptions(_selectedExam);
   } catch (err) {
     // Fall back to exam in list if direct get fails
     _selectedExam = _allExams.find(e => e.id === examId) || null;
     if (_selectedExam) {
+      if (examNameInput) examNameInput.value = _selectedExam.name || _selectedExam.title || '';
+      syncSlotInputsFromIso(_selectedExam.startsOn, _selectedExam.endsOn);
       renderExamSummary(_selectedExam);
       renderSessionOptions(_selectedExam);
     } else {
@@ -201,6 +257,10 @@ function renderSessionOptions(exam) {
         const timeText = s.startsAt ? ` (${formatDate(s.startsAt)})` : (s.date ? ` (${formatDate(s.date)})` : '');
         return `<option value="${s._id || s.id}">${escapeHtml(s.name || s.label || s.type || 'Session')}${timeText}</option>`;
       }).join('');
+    sessionSelect.onchange = () => {
+      const s = exam.sessions.find((item) => String(item._id || item.id) === String(sessionSelect.value));
+      if (s) syncSlotInputsFromIso(s.startsAt || s.date, s.endsAt);
+    };
   } else {
     // If no explicit sessions, offer exam default
     if (sessionGroup) sessionGroup.style.display = 'none';
@@ -254,9 +314,15 @@ function setupEvents() {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
 
-      const examId = examSelect?.value;
-      if (!examId) {
-        showError('Please select an examination.');
+      const examSelection = examSelect?.value;
+      const examinationName = examNameInput?.value.trim() || '';
+      if (!examSelection && !examinationName) {
+        showError('Please select an examination or enter an examination name.');
+        return;
+      }
+      if (!examinationName || examinationName.length < 2) {
+        showError('Examination name / title is required.');
+        examNameInput?.focus();
         return;
       }
 
@@ -271,6 +337,25 @@ function setupEvents() {
       if (!language) {
         showError('Preferred scribe language is required.');
         languageInput?.focus();
+        return;
+      }
+
+      const examDateStr = examDateInput?.value || '';
+      const startTimeStr = slotStartInput?.value || '';
+      const endTimeStr = slotEndInput?.value || '';
+      const timeZone = timeZoneInput?.value.trim() || 'Asia/Kolkata';
+
+      let examDate = examDateStr ? new Date(`${examDateStr}T00:00:00+05:30`).toISOString() : undefined;
+      let slotStart = (examDateStr && startTimeStr)
+        ? new Date(`${examDateStr}T${startTimeStr}:00+05:30`).toISOString()
+        : undefined;
+      let slotEnd = (examDateStr && endTimeStr)
+        ? new Date(`${examDateStr}T${endTimeStr}:00+05:30`).toISOString()
+        : undefined;
+
+      if (slotStart && slotEnd && new Date(slotEnd) <= new Date(slotStart)) {
+        showError('Examination end time must be after start time.');
+        slotEndInput?.focus();
         return;
       }
 
@@ -289,8 +374,13 @@ function setupEvents() {
       };
 
       const payload = {
-        examinationId: examId,
+        examinationId: (examSelection && examSelection !== '__OTHER__') ? examSelection : undefined,
+        examinationName,
         sessionId,
+        examDate,
+        slotStart,
+        slotEnd,
+        timeZone,
         city,
         language,
         requirements,

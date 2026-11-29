@@ -6,7 +6,7 @@ const { adminAuthRouter } = require('./adminAuth');
 const { adminRouter } = require('./admin');
 const { profileRouter } = require('./profile');
 const { requestsRouter } = require('./requests');
-const { interestsRouter, availabilityRouter } = require('./volunteer');
+const { interestsRouter, availabilityRouter, volunteerRouter } = require('./volunteer');
 const {
   dashboardRouter,
   historyRouter,
@@ -40,6 +40,7 @@ apiRouter.use('/profile', profileRouter);
 apiRouter.use('/dashboard', dashboardRouter);
 apiRouter.use('/requests', requestsRouter);
 apiRouter.use('/interests', interestsRouter);
+apiRouter.use('/volunteer', volunteerRouter);
 apiRouter.use('/availability', availabilityRouter);
 apiRouter.use('/assignments', assignmentsRouter);
 apiRouter.use('/history', historyRouter);

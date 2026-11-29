@@ -175,12 +175,10 @@ export function renderStatusBadge(status) {
   return `<span class="badge ${cls}">${escapeHtml(label)}</span>`;
 }
 
-export function renderExamCard(exam, userRole) {
+export function renderExamCard(exam) {
   const dateText = exam.startsOn ? formatDate(exam.startsOn) : 'Date TBD';
   const locationText = exam.locations?.map(l => l.city).join(', ') || 'Multiple locations';
-  const actionBtn = userRole === 'VOLUNTEER'
-    ? `<a href="/volunteer/examinations.html?id=${exam.id}" class="btn btn--secondary btn--sm">Express Interest</a>`
-    : `<a href="/candidate/request-form.html?examId=${exam.id}" class="btn btn--primary btn--sm">Request Scribe</a>`;
+  const actionBtn = `<a href="/candidate/request-form.html?examId=${exam.id}" class="btn btn--primary btn--sm">Request Scribe</a>`;
 
   return `<article class="exam-card" aria-label="${escapeHtml(exam.name)}">
     <div class="exam-card__header">

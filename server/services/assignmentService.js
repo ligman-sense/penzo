@@ -8,6 +8,10 @@ const RequestStatusHistory = require('../models/RequestStatusHistory');
 const { notify } = require('./notificationService');
 const { HttpError } = require('../utils/httpError');
 const { generateAllocationId } = require('../utils/allocationId');
+const {
+  ensureRequestPublicId,
+  toVolunteerAssignmentDTO,
+} = require('./volunteerRedactionService');
 
 const EMERGENCY_REASONS = [
   'Medical Emergency',
@@ -26,8 +30,14 @@ async function listAssignments(userId, role, { status } = {}) {
   const items = await ConfirmedAssignment.find(filter)
     .populate({
       path: 'requestId',
+      select: role === 'VOLUNTEER'
+        ? '_id publicId status language city examDate slotStart slotEnd timeZone sessionId examinationId venue'
+        : undefined,
       populate: [
-        { path: 'examinationId', select: 'name title slug authority startsOn endsOn sessions locations' },
+        {
+          path: 'examinationId',
+          select: role === 'VOLUNTEER' ? 'startsOn endsOn sessions' : 'name title slug authority startsOn endsOn sessions locations',
+        },
       ],
     })
     .sort({ startsAt: 1 });
@@ -37,10 +47,22 @@ async function listAssignments(userId, role, { status } = {}) {
       const req = a.requestId;
       const exam = req?.examinationId;
 
+      if (req) {
+        await ensureRequestPublicId(req);
+      }
+
       // Lazy-generate Allocation ID for older records if confirmed
       if (a.status === 'CONFIRMED' && !a.allocationId) {
         a.allocationId = await generateAllocationId();
         await a.save();
+      }
+
+      if (role === 'VOLUNTEER') {
+        let session = null;
+        if (exam && exam.sessions && req?.sessionId) {
+          session = exam.sessions.id(req.sessionId) || exam.sessions.find((s) => s._id.toString() === req.sessionId.toString());
+        }
+        return toVolunteerAssignmentDTO(a, req, exam, session);
       }
 
       // 5-day lock calculation
@@ -54,6 +76,8 @@ async function listAssignments(userId, role, { status } = {}) {
         session = exam.sessions.id(req.sessionId) || exam.sessions.find(s => s._id.toString() === req.sessionId.toString());
       }
 
+      const examTitle = req?.examinationName || exam?.name || exam?.title || null;
+
       const resObj = {
         id: a._id.toString(),
         allocationId: a.allocationId || null,
@@ -62,9 +86,10 @@ async function listAssignments(userId, role, { status } = {}) {
         reportingInstructions: a.reportingInstructions || null,
         reportingDetailsUpdatedAt: a.reportingDetailsUpdatedAt || null,
         requestId: req ? req._id.toString() : null,
+        publicRequestId: req?.publicId || null,
         status: a.status,
-        startsAt: session?.startsAt || a.startsAt || exam?.startsOn,
-        endsAt: session?.endsAt || a.endsAt || exam?.endsOn,
+        startsAt: session?.startsAt || req?.slotStart || a.startsAt || exam?.startsOn,
+        endsAt: session?.endsAt || req?.slotEnd || a.endsAt || exam?.endsOn,
         lockDeadline: lockDeadlineTime ? new Date(lockDeadlineTime) : null,
         isLocked,
         venue: req?.venue || null,
@@ -78,14 +103,14 @@ async function listAssignments(userId, role, { status } = {}) {
         termsAccepted: a.termsAccepted,
         termsVersion: a.termsVersion,
         termsAcceptedAt: a.termsAcceptedAt,
-        examination: exam ? {
-          id: exam._id.toString(),
-          name: exam.name || exam.title,
-          authority: exam.authority,
-          slug: exam.slug,
-          startsOn: exam.startsOn,
-          endsOn: exam.endsOn,
-          locations: exam.locations,
+        examination: (exam || examTitle) ? {
+          id: exam ? exam._id.toString() : null,
+          name: examTitle,
+          authority: exam?.authority || '',
+          slug: exam?.slug || null,
+          startsOn: exam?.startsOn || req?.examDate || null,
+          endsOn: exam?.endsOn || req?.slotEnd || null,
+          locations: exam?.locations || [],
           session: session ? {
             id: session._id.toString(),
             label: session.label || session.name,
@@ -136,7 +161,8 @@ async function cancelAssignment(assignmentId, userId, role, data = {}) {
 
   const req = await ScribeRequest.findById(assignment.requestId).populate('examinationId');
   const exam = req?.examinationId;
-  const examName = exam?.name || exam?.title || 'Examination';
+  const examName = req?.examinationName || exam?.name || exam?.title || 'Examination';
+  const publicId = req ? await ensureRequestPublicId(req) : null;
 
   // Lock calculation: 5 days before startsAt
   const startsAtTime = assignment.startsAt ? new Date(assignment.startsAt).getTime() : (exam?.startsOn ? new Date(exam.startsOn).getTime() : null);
@@ -170,6 +196,7 @@ async function cancelAssignment(assignmentId, userId, role, data = {}) {
       if (req) {
         const prevStatus = req.status;
         req.status = 'REPLACEMENT_REQUIRED';
+        req.openForVolunteerInterest = true;
         await req.save();
 
         await RequestStatusHistory.create({
@@ -215,6 +242,7 @@ async function cancelAssignment(assignmentId, userId, role, data = {}) {
       if (req) {
         const prevStatus = req.status;
         req.status = 'REPLACEMENT_REQUIRED';
+        req.openForVolunteerInterest = true;
         await req.save();
 
         await RequestStatusHistory.create({
@@ -256,17 +284,17 @@ async function cancelAssignment(assignmentId, userId, role, data = {}) {
     await assignment.save();
 
     if (isCandidate) {
-      // Notify volunteer
+      // Notify volunteer (REDACTED: NO exam name)
       await notify({
         userId: assignment.volunteerId,
         type: 'ASSIGNMENT_CANCELLED',
         title: 'Scribe Assignment Cancelled',
-        body: `The scribe allocation for ${examName} has been cancelled by the candidate. Your commitment is released.`,
+        body: `The scribe allocation for Opportunity ${publicId || assignment.allocationId || ''} has been cancelled by the candidate. Your commitment is released.`,
         linkPath: '/volunteer/commitments.html',
         requestId: req?._id,
       });
     } else if (isAdmin) {
-      // Notify both candidate and volunteer
+      // Notify candidate (retains exam name) and volunteer (REDACTED: NO exam name)
       await notify({
         userId: assignment.candidateId,
         type: 'ASSIGNMENT_CANCELLED',
@@ -279,7 +307,7 @@ async function cancelAssignment(assignmentId, userId, role, data = {}) {
         userId: assignment.volunteerId,
         type: 'ASSIGNMENT_CANCELLED',
         title: 'Scribe Assignment Cancelled',
-        body: `The scribe allocation for ${examName} has been cancelled by an administrator.`,
+        body: `The scribe allocation for Opportunity ${publicId || assignment.allocationId || ''} has been cancelled by an administrator.`,
         linkPath: '/volunteer/commitments.html',
         requestId: req?._id,
       });
