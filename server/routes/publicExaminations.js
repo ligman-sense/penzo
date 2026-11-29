@@ -9,8 +9,21 @@ const {
 } = require('../services/examinationService');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { ok, pageMeta } = require('../utils/response');
+const { HttpError } = require('../utils/httpError');
 
 const publicExaminationsRouter = Router();
+
+// Privacy boundary: authenticated Volunteer accounts must never access examination names/titles
+publicExaminationsRouter.use((req, res, next) => {
+  if (req.auth?.user?.role === 'VOLUNTEER') {
+    return next(
+      HttpError.forbidden(
+        'Examination catalog details are restricted for volunteer accounts. Please browse open redacted scribe opportunities.'
+      )
+    );
+  }
+  return next();
+});
 
 publicExaminationsRouter.get(
   '/',

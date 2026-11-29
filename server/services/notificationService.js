@@ -52,18 +52,35 @@ async function notify({ userId, adminAlert, type, title, body, linkPath, idempot
   }
 }
 
-async function listNotifications(userId, { page = 1, pageSize = 20, unreadOnly = false } = {}) {
+async function listNotifications(userId, { page = 1, pageSize = 20, unreadOnly = false, redactForVolunteer = false } = {}) {
   const query = { userId };
   if (unreadOnly) query.readAt = null;
 
-  const [items, total, unread] = await Promise.all([
+  const [rawItems, total, unread] = await Promise.all([
     Notification.find(query)
       .sort({ createdAt: -1 })
       .skip((page - 1) * pageSize)
-      .limit(pageSize),
+      .limit(pageSize)
+      .lean(),
     Notification.countDocuments(query),
     Notification.countDocuments({ userId, readAt: null }),
   ]);
+
+  const items = redactForVolunteer
+    ? rawItems.map((n) => ({
+        _id: n._id,
+        userId: n.userId,
+        type: n.type,
+        title: n.title,
+        body: n.body,
+        linkPath:
+          typeof n.linkPath === 'string' && n.linkPath.startsWith('/volunteer/')
+            ? n.linkPath.split('?')[0]
+            : '/volunteer/commitments.html',
+        readAt: n.readAt || null,
+        createdAt: n.createdAt,
+      }))
+    : rawItems;
 
   return { items, total, unread };
 }

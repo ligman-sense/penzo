@@ -2,10 +2,10 @@
 
 const RequestStatusHistory = require('../models/RequestStatusHistory');
 const VolunteerInterest = require('../models/VolunteerInterest');
-const MatchProposal = require('../models/MatchProposal');
 const ConfirmedAssignment = require('../models/ConfirmedAssignment');
 const ScribeRequest = require('../models/ScribeRequest');
 const { REQUEST_STATUS_LABEL } = require('./requestStateMachine');
+const { ensureRequestPublicId } = require('./volunteerRedactionService');
 
 async function getHistory(userId, role, limit = 100) {
   const events = [];
@@ -23,7 +23,11 @@ async function getHistory(userId, role, limit = 100) {
       .limit(limit);
 
     for (const r of rows) {
-      const examName = r.requestId?.examinationId?.name || r.requestId?.examinationId?.title || 'Examination';
+      const examName =
+        r.requestId?.examinationName ||
+        r.requestId?.examinationId?.name ||
+        r.requestId?.examinationId?.title ||
+        'Examination';
       events.push({
         id: `rsh-${r._id}`,
         at: r.createdAt,
@@ -36,40 +40,47 @@ async function getHistory(userId, role, limit = 100) {
       });
     }
   } else {
+    // STRICTLY REDACTED VOLUNTEER HISTORY: Never query or expose examination titles/names or candidate PII
     const [interests, assignments] = await Promise.all([
       VolunteerInterest.find({ volunteerId: userId })
-        .populate('examinationId', 'name title')
+        .populate('requestId', '_id publicId city language examDate')
         .sort({ updatedAt: -1 })
         .limit(50),
       ConfirmedAssignment.find({ volunteerId: userId })
-        .populate({
-          path: 'requestId',
-          populate: { path: 'examinationId', select: 'name title' },
-        })
+        .populate('requestId', '_id publicId city language examDate')
         .sort({ updatedAt: -1 })
         .limit(50),
     ]);
 
     for (const i of interests) {
-      const examName = i.examinationId?.name || i.examinationId?.title || 'Examination';
+      const req = i.requestId;
+      const publicId = req ? await ensureRequestPublicId(req) : null;
+      const oppLabel = publicId ? `Opportunity ${publicId}` : 'Scribe Opportunity';
+      let actionPhrase = `Withdrew interest in ${oppLabel}`;
+      if (i.status === 'ACTIVE') actionPhrase = `Expressed interest in ${oppLabel}`;
+      else if (i.status === 'APPROVED') actionPhrase = `Interest approved for ${oppLabel}`;
+      else if (i.status === 'REJECTED') actionPhrase = `Interest not selected for ${oppLabel}`;
+
       events.push({
         id: `int-${i._id}`,
         at: i.status === 'ACTIVE' ? i.createdAt : i.updatedAt,
         kind: 'INTEREST',
-        title: i.status === 'ACTIVE' ? `Expressed interest in ${examName}` : `Withdrew interest in ${examName}`,
-        detail: null,
+        title: actionPhrase,
+        detail: req?.city ? `${req.city}${req.language ? ` · ${req.language}` : ''}` : null,
         linkPath: '/volunteer/interests.html',
       });
     }
 
     for (const a of assignments) {
-      const examName = a.requestId?.examinationId?.name || a.requestId?.examinationId?.title || 'Examination';
+      const req = a.requestId;
+      const publicId = req ? await ensureRequestPublicId(req) : null;
+      const label = publicId ? `Opportunity ${publicId}` : (a.allocationId ? `Allocation ${a.allocationId}` : 'Scribe Commitment');
       events.push({
         id: `asg-${a._id}`,
         at: a.confirmedAt || a.createdAt,
         kind: 'COMMITMENT',
-        title: `Commitment ${a.status.toLowerCase()}: ${examName}`,
-        detail: a.cancelReason ? `Reason: ${a.cancelReason}` : null,
+        title: `Commitment ${a.status.toLowerCase()}: ${label}`,
+        detail: a.cancelReason ? `Reason: ${a.cancelReason}` : (a.allocationId ? `Allocation ID: ${a.allocationId}` : null),
         linkPath: '/volunteer/commitments.html',
       });
     }

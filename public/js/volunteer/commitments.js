@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { initTheme } from '../theme.js';
 import { initNavigation } from '../navigation.js';
 import { updateUnreadCount, showError, showSuccess } from '../notifications.js';
-import { formatDate, formatDateTime, renderStatusBadge, escapeHtml, renderPagination, getQueryParam, setQueryParam, setLoading } from '../utils.js';
+import { formatDate, formatDateTime, formatTime, renderStatusBadge, escapeHtml, renderPagination, getQueryParam, setQueryParam, setLoading } from '../utils.js';
 
 // ─── State ────────────────────────────────────────────────────────────────────
 let _page              = 1;
@@ -132,11 +132,23 @@ async function loadInvitations() {
   }
 }
 
-// ─── Render Invitation Card ───────────────────────────────────────────────────
+function formatSlotTimeOnly(item) {
+  const startT = item.slotStart || item.startsAt ? formatTime(item.slotStart || item.startsAt) : '';
+  const endT = item.slotEnd || item.endsAt ? formatTime(item.slotEnd || item.endsAt) : '';
+  const tz = item.timeZone || 'IST';
+  if (startT && endT) return `${startT} – ${endT} (${tz})`;
+  if (startT) return `${startT} (${tz})`;
+  return 'Schedule confirmed';
+}
+
+// ─── Render Invitation Card (Strictly Redacted: NO Exam Name) ────────────────
 function renderInvitationCard(inv) {
-  const exam = inv.examination || {};
-  const req = inv.request || {};
-  const venue = req.venue || {};
+  const venue = inv.venue || {};
+  const requestId = inv.requestId || 'SRQ';
+  const examDate = formatDate(inv.examDate || inv.slotStart);
+  const slotWindow = formatSlotTimeOnly(inv);
+  const langs = (inv.languages && inv.languages.length ? inv.languages.join(', ') : inv.language) || 'Specified';
+  const locationText = inv.location || inv.city || venue.city || 'Location TBD';
 
   return `
     <div class="card" style="border-left: 4px solid var(--color-primary); background: var(--color-surface);" id="invitation-card-${escapeHtml(inv.id)}">
@@ -145,13 +157,13 @@ function renderInvitationCard(inv) {
           <div>
             <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem;">
               <span class="badge badge--teal" style="font-size: 0.75rem;">Match ${escapeHtml(inv.matchReference || 'INV')}</span>
-              <span class="badge badge--success" style="font-size: 0.75rem;">Compatibility: ${inv.score}%</span>
+              <span class="badge badge--amber" style="font-size: 0.75rem;">Pending Acceptance</span>
             </div>
             <h3 style="margin: 0.25rem 0; font-size: 1.15rem; color: var(--color-text);">
-              ${escapeHtml(exam.name || 'Examination Scribe Request')}
+              Scribe Request Opportunity
             </h3>
             <p style="margin: 0; font-size: 0.85rem; color: var(--color-text-muted);">
-              ${escapeHtml(exam.authority || '')}
+              Request ID: <code>${escapeHtml(requestId)}</code>
             </p>
           </div>
 
@@ -169,26 +181,26 @@ function renderInvitationCard(inv) {
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; font-size: 0.875rem;">
           <div>
-            <span style="color: var(--color-text-muted); display: block; font-size: 0.75rem; text-transform: uppercase;">Exam Date</span>
-            <strong>${formatDate(exam.startsOn)}</strong>
+            <span style="color: var(--color-text-muted); display: block; font-size: 0.75rem; text-transform: uppercase;">Date</span>
+            <strong>${examDate}</strong>
+          </div>
+          <div>
+            <span style="color: var(--color-text-muted); display: block; font-size: 0.75rem; text-transform: uppercase;">Time Slot</span>
+            <strong>${escapeHtml(slotWindow)}</strong>
           </div>
           <div>
             <span style="color: var(--color-text-muted); display: block; font-size: 0.75rem; text-transform: uppercase;">Required Language</span>
-            <strong>${escapeHtml(req.language || 'Any')}</strong>
+            <strong>${escapeHtml(langs)}</strong>
           </div>
           <div>
-            <span style="color: var(--color-text-muted); display: block; font-size: 0.75rem; text-transform: uppercase;">Location / City</span>
-            <strong>${escapeHtml(req.city || exam.locations?.[0]?.city || 'TBD')}</strong>
-          </div>
-          <div>
-            <span style="color: var(--color-text-muted); display: block; font-size: 0.75rem; text-transform: uppercase;">Request Ref</span>
-            <code>${escapeHtml(req.reference || 'REQ')}</code>
+            <span style="color: var(--color-text-muted); display: block; font-size: 0.75rem; text-transform: uppercase;">Location</span>
+            <strong>${escapeHtml(locationText)}</strong>
           </div>
         </div>
 
         ${venue.centreName ? `
           <div style="margin-top: 0.75rem; padding: 0.75rem; background: var(--color-surface-2); border-radius: 4px; font-size: 0.85rem;">
-            <strong style="display: block; margin-bottom: 0.2rem; color: var(--color-primary);"><svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg> Exact Examination Centre Venue:</strong>
+            <strong style="display: block; margin-bottom: 0.2rem; color: var(--color-primary);"><svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg> Reporting Venue Details:</strong>
             <div style="font-weight: 600;">${escapeHtml(venue.centreName)}</div>
             <div style="color: var(--color-text-secondary); margin-top: 0.15rem;">
               ${escapeHtml([venue.address, venue.area, venue.city, venue.state, venue.pincode].filter(Boolean).join(', '))}
@@ -214,16 +226,15 @@ function openAgreementModal(proposalId) {
   const inv = _currentInvitations.find((item) => item.id === proposalId);
 
   if (agreementVenuePrev && inv) {
-    const exam = inv.examination || {};
-    const req = inv.request || {};
-    const venue = req.venue || {};
+    const venue = inv.venue || {};
+    const requestId = inv.requestId || 'SRQ';
 
     agreementVenuePrev.innerHTML = `
       <div style="font-size: 0.875rem;">
-        <h4 style="margin: 0 0 0.25rem; color: var(--color-primary); font-size: 1rem;">${escapeHtml(exam.name || 'Examination')}</h4>
-        <div style="color: var(--color-text-muted); margin-bottom: 0.5rem;">Date: <strong>${formatDate(exam.startsOn)}</strong> | Language: <strong>${escapeHtml(req.language || 'Any')}</strong></div>
+        <h4 style="margin: 0 0 0.25rem; color: var(--color-primary); font-size: 1rem;">Scribe Assignment (${escapeHtml(requestId)})</h4>
+        <div style="color: var(--color-text-muted); margin-bottom: 0.5rem;">Date: <strong>${formatDate(inv.examDate || inv.slotStart)}</strong> | Slot: <strong>${escapeHtml(formatSlotTimeOnly(inv))}</strong> | Language: <strong>${escapeHtml(inv.language || 'Any')}</strong></div>
         <div style="padding: 0.5rem; background: var(--color-surface); border-radius: 4px; border: 1px solid var(--color-border);">
-          <strong style="display: block; font-size: 0.85rem;"><svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg> Examination Centre:</strong>
+          <strong style="display: block; font-size: 0.85rem;"><svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg> Reporting Venue:</strong>
           <div style="font-weight: 600;">${escapeHtml(venue.centreName || 'Centre Name Pending')}</div>
           <div style="font-size: 0.8rem; color: var(--color-text-secondary);">${escapeHtml([venue.address, venue.area, venue.city, venue.state, venue.pincode].filter(Boolean).join(', '))}</div>
         </div>
@@ -477,26 +488,23 @@ async function loadCommitments() {
   }
 }
 
-// ─── Render Commitment Item ───────────────────────────────────────────────────
+// ─── Render Commitment Item (Strictly Redacted: NO Exam Name or Candidate PII) ─
 function renderCommitmentItem(assignment) {
-  const sessions = assignment.examination?.sessions?.map(s =>
-    `<li>${escapeHtml(s.name || s.type || s.label)}: ${formatDateTime(s.startsAt || s.date)}</li>`
-  ).join('') || '';
-
   const venue = assignment.venue || {};
   const isConfirmed = assignment.status === 'CONFIRMED';
-  const examDate = formatDate(assignment.startsAt || assignment.examination?.startsOn);
+  const examDate = formatDate(assignment.examDate || assignment.startsAt);
+  const slotWindow = formatSlotTimeOnly(assignment);
+  const requestId = assignment.requestId || 'SRQ';
+  const langs = (assignment.languages && assignment.languages.length ? assignment.languages.join(', ') : assignment.language) || 'Specified';
+  const locText = assignment.location || assignment.city || venue.city || 'Location TBD';
 
   if (isConfirmed) {
     const allocId = assignment.allocationId || 'PNZ20260001';
-    const examName = assignment.examination?.name || assignment.examination?.title || 'Examination Session';
-    const examAuthority = assignment.examination?.authority || '';
-    const examTime = assignment.examination?.session?.label || (assignment.startsAt ? formatDateTime(assignment.startsAt) : '10:00 AM');
     const reportingTime = assignment.reportingTime || 'To be communicated by coordinator';
     const meetingPoint = assignment.meetingPoint || 'Main Examination Centre Entrance';
     const reportingInstructions = assignment.reportingInstructions || '';
-    const venueName = venue.centreName || 'Examination Centre';
-    const venueAddress = [venue.address, venue.area, venue.city, venue.state, venue.pincode].filter(Boolean).join(', ') || 'Address details pending';
+    const venueName = venue.centreName || 'Reporting Centre';
+    const venueAddress = [venue.address, venue.area, venue.city || assignment.city, venue.state, venue.pincode].filter(Boolean).join(', ') || 'Address details pending';
     const mapLink = venue.mapLink || '';
 
     return `
@@ -511,8 +519,11 @@ function renderCommitmentItem(assignment) {
               ${assignment.isLocked ? '<span class="badge badge--red" style="font-size: 0.75rem;"><svg class="icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg> Locked (5-Day Rule)</span>' : ''}
             </div>
             <h3 style="margin: 0; font-size: 1.35rem; font-family: var(--font-display); font-weight: 800; color: var(--color-espresso);">
-              Allocation Confirmed
+              Scribe Commitment Confirmed
             </h3>
+            <div style="font-size: 0.82rem; color: var(--color-text-muted); margin-top: 0.2rem;">
+              Request ID: <code>${escapeHtml(requestId)}</code>
+            </div>
           </div>
 
           <div style="display: flex; align-items: center; gap: 0.5rem; background: var(--color-surface-2); padding: 0.5rem 0.85rem; border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
@@ -526,25 +537,25 @@ function renderCommitmentItem(assignment) {
 
         <!-- Official Volunteer Guidance Message -->
         <div class="alert alert--info" style="margin: 0.5rem 0 1.25rem 0; font-size: 0.925rem; line-height: 1.55; border-radius: var(--radius-sm); background: rgba(30, 64, 175, 0.06); border-left: 3px solid var(--color-primary); color: var(--color-text);">
-          <p style="margin: 0;">Your scribe commitment has been confirmed. Please report to the designated meeting point at the specified reporting time. Use your Allocation ID to identify your assigned candidate or seek assistance from an authorized examination coordinator, where available.</p>
+          <p style="margin: 0;">Your scribe commitment has been confirmed. Please report to the designated meeting point at the specified reporting time. Use your Allocation ID to identify your assigned candidate or seek assistance from an authorized coordinator, where available.</p>
         </div>
 
         <!-- Coordination Details Grid -->
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1.25rem;">
           <div style="padding: 0.85rem 1.15rem; background: var(--color-surface-2); border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
-            <span style="display: block; font-size: 0.72rem; color: var(--color-text-muted); text-transform: uppercase; font-weight: 700; margin-bottom: 0.25rem; letter-spacing: 0.04em;">Examination</span>
-            <strong style="font-size: 1rem; color: var(--color-text);">${escapeHtml(examName)}</strong>
-            ${examAuthority ? `<div style="font-size: 0.8rem; color: var(--color-text-muted); margin-top: 0.15rem;">${escapeHtml(examAuthority)}</div>` : ''}
+            <span style="display: block; font-size: 0.72rem; color: var(--color-text-muted); text-transform: uppercase; font-weight: 700; margin-bottom: 0.25rem; letter-spacing: 0.04em;">Location &amp; Language</span>
+            <strong style="font-size: 1rem; color: var(--color-text);">${escapeHtml(locText)}</strong>
+            <div style="font-size: 0.8rem; color: var(--color-text-muted); margin-top: 0.15rem;">Language: ${escapeHtml(langs)}</div>
           </div>
 
           <div style="padding: 0.85rem 1.15rem; background: var(--color-surface-2); border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
-            <span style="display: block; font-size: 0.72rem; color: var(--color-text-muted); text-transform: uppercase; font-weight: 700; margin-bottom: 0.25rem; letter-spacing: 0.04em;">Examination Date</span>
+            <span style="display: block; font-size: 0.72rem; color: var(--color-text-muted); text-transform: uppercase; font-weight: 700; margin-bottom: 0.25rem; letter-spacing: 0.04em;">Date</span>
             <strong style="font-size: 1rem; color: var(--color-text);">${examDate}</strong>
           </div>
 
           <div style="padding: 0.85rem 1.15rem; background: var(--color-surface-2); border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
-            <span style="display: block; font-size: 0.72rem; color: var(--color-text-muted); text-transform: uppercase; font-weight: 700; margin-bottom: 0.25rem; letter-spacing: 0.04em;">Examination Time</span>
-            <strong style="font-size: 1rem; color: var(--color-text);">${escapeHtml(examTime)}</strong>
+            <span style="display: block; font-size: 0.72rem; color: var(--color-text-muted); text-transform: uppercase; font-weight: 700; margin-bottom: 0.25rem; letter-spacing: 0.04em;">Time Slot</span>
+            <strong style="font-size: 1rem; color: var(--color-text);">${escapeHtml(slotWindow)}</strong>
           </div>
 
           <!-- Reporting Time (HIGHLIGHTED) -->
@@ -569,7 +580,7 @@ function renderCommitmentItem(assignment) {
 
           <!-- Venue -->
           <div style="padding: 0.85rem 1.15rem; background: var(--color-surface-2); border-radius: var(--radius-sm); border: 1px solid var(--color-border); grid-column: 1 / -1;">
-            <span style="display: block; font-size: 0.72rem; color: var(--color-text-muted); text-transform: uppercase; font-weight: 700; margin-bottom: 0.25rem; letter-spacing: 0.04em;">Venue</span>
+            <span style="display: block; font-size: 0.72rem; color: var(--color-text-muted); text-transform: uppercase; font-weight: 700; margin-bottom: 0.25rem; letter-spacing: 0.04em;">Reporting Venue</span>
             <strong style="font-size: 1rem; color: var(--color-text);">${escapeHtml(venueName)}</strong>
             <div style="font-size: 0.85rem; color: var(--color-text-secondary); margin-top: 0.2rem;">${escapeHtml(venueAddress)}</div>
             ${mapLink ? `<div style="margin-top: 0.35rem;"><a href="${escapeHtml(mapLink)}" target="_blank" rel="noopener noreferrer" style="color: var(--color-primary); font-size: 0.825rem; text-decoration: underline;">View on Google Maps ↗</a></div>` : ''}
@@ -596,30 +607,16 @@ function renderCommitmentItem(assignment) {
     <div class="commitment-item__info" style="flex: 1; min-width: 280px;">
       <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; flex-wrap: wrap;">
         <h3 class="commitment-item__exam" style="margin: 0; font-size: 1.15rem;">
-          ${escapeHtml(assignment.examination?.name || 'Examination Session')}
+          Scribe Request (${escapeHtml(requestId)})
         </h3>
         ${assignment.isLocked ? '<span class="badge badge--red" style="font-size: 0.75rem;"><svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg> Commitment Locked (5-Day Rule)</span>' : ''}
       </div>
-      <p class="commitment-item__authority" style="margin: 0 0 0.75rem 0; font-size: 0.85rem; color: var(--color-text-muted);">
-        ${escapeHtml(assignment.examination?.authority || '')}
-      </p>
       <dl class="commitment-item__meta" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.75rem; margin: 0; font-size: 0.875rem;">
-        <div><dt style="color: var(--color-text-muted); font-size: 0.75rem;">Exam Date</dt><dd style="margin: 0; font-weight: 600;">${examDate}</dd></div>
-        <div><dt style="color: var(--color-text-muted); font-size: 0.75rem;">Commitment Status</dt><dd style="margin: 0; font-weight: 600; color: var(--color-success, #16a34a);">${isConfirmed ? 'Confirmed Scribe' : assignment.status}</dd></div>
-        <div><dt style="color: var(--color-text-muted); font-size: 0.75rem;">City</dt><dd style="margin: 0; font-weight: 600;">${escapeHtml(venue.city || assignment.examination?.locations?.[0]?.city || 'TBD')}</dd></div>
+        <div><dt style="color: var(--color-text-muted); font-size: 0.75rem;">Date</dt><dd style="margin: 0; font-weight: 600;">${examDate}</dd></div>
+        <div><dt style="color: var(--color-text-muted); font-size: 0.75rem;">Slot</dt><dd style="margin: 0; font-weight: 600;">${escapeHtml(slotWindow)}</dd></div>
+        <div><dt style="color: var(--color-text-muted); font-size: 0.75rem;">Commitment Status</dt><dd style="margin: 0; font-weight: 600;">${escapeHtml(assignment.status)}</dd></div>
+        <div><dt style="color: var(--color-text-muted); font-size: 0.75rem;">Location</dt><dd style="margin: 0; font-weight: 600;">${escapeHtml(locText)}</dd></div>
       </dl>
-
-      ${venue.centreName ? `
-        <div style="margin-top: 0.75rem; padding: 0.65rem 0.85rem; background: var(--color-surface-2); border-radius: 4px; font-size: 0.85rem;">
-          <strong style="color: var(--color-primary); display: block; margin-bottom: 0.2rem;"><svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg> Exact Examination Centre Venue:</strong>
-          <div style="font-weight: 600;">${escapeHtml(venue.centreName)}</div>
-          <div style="color: var(--color-text-secondary); font-size: 0.8rem;">
-            ${escapeHtml([venue.address, venue.area, venue.city, venue.state, venue.pincode].filter(Boolean).join(', '))}
-          </div>
-          ${venue.landmark ? `<div style="color: var(--color-text-muted); font-size: 0.8rem; margin-top: 0.15rem;">Landmark: ${escapeHtml(venue.landmark)}</div>` : ''}
-          ${venue.mapLink ? `<div style="margin-top: 0.2rem;"><a href="${escapeHtml(venue.mapLink)}" target="_blank" rel="noopener noreferrer" style="color: var(--color-primary); text-decoration: underline;">View on Google Maps ↗</a></div>` : ''}
-        </div>
-      ` : ''}
 
       ${assignment.cancellationReason ? `
         <div style="margin-top: 0.5rem; font-size: 0.85rem; color: var(--color-error);">
@@ -627,8 +624,6 @@ function renderCommitmentItem(assignment) {
           ${assignment.cancellationExplanation ? `<div style="font-size: 0.8rem; color: var(--color-text-muted);">${escapeHtml(assignment.cancellationExplanation)}</div>` : ''}
         </div>
       ` : ''}
-
-      ${sessions ? `<h4 style="margin: 0.75rem 0 0.25rem 0; font-size: 0.85rem;">Sessions</h4><ul class="sessions-list">${sessions}</ul>` : ''}
     </div>
 
     <div class="commitment-item__status" style="display: flex; flex-direction: column; align-items: flex-end; gap: 0.75rem;">

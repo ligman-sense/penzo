@@ -88,7 +88,7 @@ function renderRequest(req, match) {
   if (isConfirmed) {
     const alloc = req.allocation || _proposedMatch || {};
     const allocId = alloc.allocationId || _proposedMatch?.allocationId || 'PNZ20260001';
-    const examName = req.examination?.name || req.examination?.title || 'Examination';
+    const examName = req.examinationName || req.examination?.name || req.examination?.title || 'Examination';
     const examAuthority = req.examination?.authority || '';
     const examDate = formatDate(req.session?.startsAt || req.examination?.startsOn);
     const examTime = req.session?.label || (req.session?.startsAt ? formatDateTime(req.session.startsAt) : (req.examination?.startsOn ? formatDateTime(req.examination.startsOn) : '10:00 AM'));
@@ -225,7 +225,7 @@ function renderRequest(req, match) {
     <section class="detail-card" aria-label="Request Details" style="margin-bottom: 1.75rem;">
       <header class="detail-card__header">
         <div>
-          <h1 class="detail-card__title">${escapeHtml(req.examination?.name || 'Exam Request')}</h1>
+          <h1 class="detail-card__title">${escapeHtml(req.examinationName || req.examination?.name || 'Exam Request')}</h1>
           <p class="detail-card__subtitle">${escapeHtml(req.examination?.authority || '')}</p>
         </div>
         <div>${renderStatusBadge(req.status)}</div>

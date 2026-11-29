@@ -59,8 +59,8 @@
       <!-- Navigation Tabs -->
       <div class="tabs-header" style="display: flex; gap: 0.5rem; margin-bottom: 1.5rem; border-bottom: 1px solid var(--color-border); padding-bottom: 0.5rem;">
         <button id="tab-requests" class="btn btn--ghost btn--sm tab--active" style="font-weight: 600;">Candidate Requests</button>
-        <button id="tab-interests" class="btn btn--ghost btn--sm">Volunteer Exam Interests</button>
-        <button id="tab-matches" class="btn btn--ghost btn--sm">Proposed &amp; Confirmed Matches</button>
+        <button id="tab-interests" class="btn btn--ghost btn--sm">Volunteer Interests</button>
+        <button id="tab-matches" class="btn btn--ghost btn--sm">Approved &amp; Historical Matches</button>
       </div>
 
       <!-- SECTION 1: Candidate Requests -->
@@ -122,9 +122,9 @@
           <div class="card-body" style="padding: 1rem 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: center;">
               <div>
-                <h3 style="margin: 0; font-size: 1.05rem;">Volunteer Examination Expressions of Interest</h3>
+                <h3 style="margin: 0; font-size: 1.05rem;">Volunteer Expressions of Interest</h3>
                 <p style="margin: 0.25rem 0 0; font-size: 0.85rem; color: var(--color-text-muted);">
-                  Volunteers who have proactively expressed interest in upcoming examinations.
+                  Volunteers who expressed interest in open candidate requests (volunteers see redacted details only; review compatibility to approve or reject).
                 </p>
               </div>
               <button id="refresh-interests-btn" class="btn btn--outline btn--sm">Refresh</button>
@@ -138,14 +138,15 @@
               <tr>
                 <th>Volunteer</th>
                 <th>Verification</th>
-                <th>Selected Examination</th>
-                <th>Exam Date</th>
-                <th>Languages &amp; Subjects</th>
+                <th>Request &amp; Examination</th>
+                <th>Exam Date &amp; Slot</th>
+                <th>City &amp; Languages</th>
                 <th>Status</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody id="interests-table-body">
-              <tr><td colspan="6" class="text-center">Loading volunteer interests...</td></tr>
+              <tr><td colspan="7" class="text-center">Loading volunteer interests...</td></tr>
             </tbody>
           </table>
         </div>
@@ -212,7 +213,10 @@
         <div id="matching-venue-status" style="margin-bottom: 1.25rem;"></div>
 
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
-          <h3 style="margin: 0; font-size: 1.1rem; font-family: var(--font-display); font-weight: 800; color: var(--color-espresso);">Suitable Volunteers (Expressed Interest in Same Examination)</h3>
+          <div>
+            <h3 style="margin: 0; font-size: 1.1rem; font-family: var(--font-display); font-weight: 800; color: var(--color-espresso);">Interested Volunteers &amp; Privacy-Preserving Match Check</h3>
+            <p style="margin: 0.15rem 0 0; font-size: 0.8rem; color: var(--color-text-muted);">Evaluated strictly on language, location, and time-slot availability/conflicts. Explicit admin approval is required to confirm.</p>
+          </div>
           <span id="unified-volunteers-count" class="badge badge--teal" style="font-size: 0.8rem; font-weight: 700;">0 volunteers</span>
         </div>
 
@@ -233,8 +237,8 @@
     <div class="modal modal--md">
       <div class="modal-header" style="border-bottom: 1px solid var(--color-border); padding: 1.25rem 1.75rem; background: var(--color-surface-2); display: flex; justify-content: space-between; align-items: center;">
         <div>
-          <h3 style="margin: 0; font-size: 1.25rem; font-family: var(--font-display); font-weight: 800; color: var(--color-espresso);">Confirm Scribe Match Proposal</h3>
-          <span style="font-size: 0.8rem; color: var(--color-text-muted);">Review match compatibility and configure examination-day reporting</span>
+          <h3 style="margin: 0; font-size: 1.25rem; font-family: var(--font-display); font-weight: 800; color: var(--color-espresso);">Approve &amp; Confirm Scribe Match</h3>
+          <span style="font-size: 0.8rem; color: var(--color-text-muted);">Verify language, location, slot compatibility and configure reporting details</span>
         </div>
         <button id="propose-confirm-close" class="btn btn--ghost btn--sm" aria-label="Close modal">&times;</button>
       </div>
@@ -298,7 +302,7 @@
 
       <div class="modal-footer" style="padding: 1rem 1.75rem; display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; border-top: 1px solid var(--color-border); background: var(--color-surface-2);">
         <button id="propose-cancel-btn" class="btn btn--ghost" type="button">Cancel</button>
-        <button id="propose-submit-btn" class="btn btn--primary" type="button">Confirm &amp; Send Invitation</button>
+        <button id="propose-submit-btn" class="btn btn--primary" type="button">Approve &amp; Confirm Match</button>
       </div>
     </div>
   </div>

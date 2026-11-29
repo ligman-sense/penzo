@@ -43,15 +43,16 @@ async function checkUnresolvedRequests(options = {}) {
 
   for (const req of requests) {
     try {
-      const exam = req.examinationId;
-      if (!exam) continue;
+      const exam = req.examinationId || null;
+      const examTitle = req.examinationName || exam?.name || exam?.title || null;
+      if (!exam && !examTitle) continue;
 
       let session = null;
-      if (exam.sessions && req.sessionId) {
+      if (exam && exam.sessions && req.sessionId) {
         session = exam.sessions.id(req.sessionId) || exam.sessions.find(s => s._id.toString() === req.sessionId.toString());
       }
 
-      const examStart = session?.startsAt || session?.date || exam.startsOn;
+      const examStart = req.slotStart || req.examDate || session?.startsAt || session?.date || exam?.startsOn;
       if (!examStart) continue;
 
       const examStartTime = new Date(examStart).getTime();
@@ -62,7 +63,7 @@ async function checkUnresolvedRequests(options = {}) {
       if (diffHours <= 48 && diffHours > 0) {
         let triggeredForThis = false;
 
-        const examName = exam.name || exam.title || 'Scheduled Examination';
+        const examName = examTitle || 'Scheduled Examination';
         const venueInfo = req.venue?.centreName
           ? `${req.venue.centreName}${req.venue.city ? ', ' + req.venue.city : ''} (${req.venue.confirmed ? 'Confirmed' : 'Pending Confirmation'})`
           : 'Venue details pending submission';

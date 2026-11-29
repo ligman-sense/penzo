@@ -134,15 +134,18 @@ async function loadRequests() {
 
         return `
           <tr>
-            <td><code>${escapeHtml(r.reference)}</code></td>
+            <td>
+              <code>${escapeHtml(r.reference)}</code>
+              ${r.publicId ? `<div style="font-size: 0.72rem; color: var(--color-text-muted);">${escapeHtml(r.publicId)}</div>` : ''}
+            </td>
             <td><strong>${escapeHtml(r.candidate?.name || 'Candidate')}</strong></td>
             <td>
-              <div><strong>${escapeHtml(r.examination?.name || 'Exam')}</strong></div>
+              <div><strong>${escapeHtml(r.examinationName || r.examination?.name || 'Exam')}</strong></div>
               <small style="color: var(--color-text-muted);">${escapeHtml(r.examination?.authority || '')}</small>
             </td>
             <td>
-              <div><strong>${(r.session?.startsAt || r.examination?.startsOn) ? formatDate(r.session?.startsAt || r.examination?.startsOn) : '—'}</strong></div>
-              ${r.session?.name ? `<small style="color: var(--color-text-muted); display: block;">${escapeHtml(r.session.name)}</small>` : ''}
+              <div><strong>${(r.examDate || r.session?.startsAt || r.examination?.startsOn) ? formatDate(r.examDate || r.session?.startsAt || r.examination?.startsOn) : '—'}</strong></div>
+              ${r.slotStart ? `<small style="color: var(--color-text-muted); display: block;">${formatTime(r.slotStart)}${r.slotEnd ? ` – ${formatTime(r.slotEnd)}` : ''}</small>` : (r.session?.name ? `<small style="color: var(--color-text-muted); display: block;">${escapeHtml(r.session.name)}</small>` : '')}
             </td>
             <td>
               <div>${escapeHtml(r.city || '—')}</div>
@@ -238,6 +241,9 @@ async function loadInterests() {
     tableBody.innerHTML = data
       .map((i) => {
         const volId = i.volunteer?.id || i.volunteerId || (i.volunteer && i.volunteer._id);
+        const reqObj = i.request || {};
+        const examTitle = reqObj.examinationName || i.examination?.name || 'Examination';
+        const reqDate = reqObj.examDate || reqObj.slotStart || i.examination?.startsOn;
         return `
         <tr>
           <td>
@@ -250,22 +256,39 @@ async function loadInterests() {
             </span>
           </td>
           <td>
-            <strong>${escapeHtml(i.examination?.name || 'Examination')}</strong>
-            <div style="font-size: 0.8rem; color: var(--color-primary);">${escapeHtml(i.examination?.authority || '')}</div>
-            <code style="font-size: 0.75rem; color: var(--color-text-muted);">ID: ${escapeHtml(i.examination?.id || '')}</code>
+            <strong>${escapeHtml(examTitle)}</strong>
+            ${reqObj.reference ? `<div style="font-size: 0.78rem;"><code>${escapeHtml(reqObj.reference)}</code> ${reqObj.publicId ? `(${escapeHtml(reqObj.publicId)})` : ''}</div>` : ''}
+            ${i.examination?.authority ? `<div style="font-size: 0.78rem; color: var(--color-primary);">${escapeHtml(i.examination.authority)}</div>` : ''}
           </td>
-          <td>${i.examination?.startsOn ? formatDate(i.examination.startsOn) : 'Date TBD'}</td>
           <td>
+            <div>${reqDate ? formatDate(reqDate) : 'Date TBD'}</div>
+            ${reqObj.slotStart ? `<small style="color: var(--color-text-muted);">${formatTime(reqObj.slotStart)}${reqObj.slotEnd ? ` – ${formatTime(reqObj.slotEnd)}` : ''}</small>` : ''}
+          </td>
+          <td>
+            <div><strong>City:</strong> ${escapeHtml(i.volunteer?.city || '—')}</div>
             <div><strong>Langs:</strong> ${escapeHtml((i.volunteer?.languages || []).join(', ') || '—')}</div>
-            <div><strong>Subjects:</strong> ${escapeHtml((i.volunteer?.subjects || []).join(', ') || 'General')}</div>
           </td>
-          <td><span class="badge ${i.status === 'ACTIVE' ? 'badge--green' : 'badge--gray'}">${escapeHtml(i.status)}</span></td>
           <td>
-            ${volId ? `<button type="button" class="btn btn--outline btn--sm view-vol-btn" data-vol-id="${escapeHtml(volId)}">View Volunteer</button>` : '—'}
+            <span class="badge ${i.status === 'APPROVED' ? 'badge--green' : i.status === 'ACTIVE' ? 'badge--amber' : i.status === 'REJECTED' ? 'badge--red' : 'badge--gray'}">
+              ${escapeHtml(i.status === 'ACTIVE' ? 'PENDING REVIEW' : i.status)}
+            </span>
+          </td>
+          <td>
+            <div style="display:flex; gap:0.4rem; flex-wrap: wrap;">
+              ${reqObj.id ? `<button type="button" class="btn btn--primary btn--sm review-interest-req-btn" data-id="${escapeHtml(reqObj.id)}">Review</button>` : ''}
+              ${volId ? `<button type="button" class="btn btn--outline btn--sm view-vol-btn" data-vol-id="${escapeHtml(volId)}">Profile</button>` : '—'}
+            </div>
           </td>
         </tr>`;
       })
       .join('');
+
+    tableBody.querySelectorAll('.review-interest-req-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        openMatchingModal(btn.dataset.id, btn);
+      });
+    });
 
     tableBody.querySelectorAll('.view-vol-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -544,19 +567,24 @@ async function openMatchingModal(requestId, triggerBtn = null) {
     }
 
     if (reqSummary) {
+      const examTitle = r.examinationName || r.examination?.name || 'Examination';
+      const slotStr = r.slotStart
+        ? `${formatTime(r.slotStart)}${r.slotEnd ? ` – ${formatTime(r.slotEnd)}` : ''} (${r.timeZone || 'IST'})`
+        : (r.session?.name || 'Scheduled Slot');
       reqSummary.innerHTML = `
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 0.5rem;">
           <div>
-            <h3 style="margin: 0; font-size: 1.15rem; color: var(--color-primary);">${escapeHtml(r.examination.name)}</h3>
+            <h3 style="margin: 0; font-size: 1.15rem; color: var(--color-primary);">${escapeHtml(examTitle)}</h3>
             <p style="margin: 0.2rem 0; font-size: 0.85rem; color: var(--color-text-muted);">
-              Authority: <strong>${escapeHtml(r.examination.authority)}</strong> | Exam ID: <code>${escapeHtml(r.examination.id)}</code>
+              ${r.examination?.authority ? `Authority: <strong>${escapeHtml(r.examination.authority)}</strong> | ` : ''}
+              Public ID: <code>${escapeHtml(r.publicId || '—')}</code> | Ref: <code>${escapeHtml(r.reference)}</code>
             </p>
           </div>
           ${renderStatusBadge(r.status)}
         </div>
         <div class="grid grid-cols-4" style="gap: 0.75rem; font-size: 0.85rem; margin-top: 0.75rem;">
-          <div><strong>Exam Date:</strong> ${r.examination.startsOn ? formatDate(r.examination.startsOn) : 'TBD'}</div>
-          <div><strong>Session:</strong> ${escapeHtml(r.session?.name || 'Main Session')}</div>
+          <div><strong>Exam Date:</strong> ${r.examDate || r.examination?.startsOn ? formatDate(r.examDate || r.examination?.startsOn) : 'TBD'}</div>
+          <div><strong>Time Slot:</strong> ${escapeHtml(slotStr)}</div>
           <div><strong>Required City:</strong> ${escapeHtml(r.city || 'Any')}</div>
           <div><strong>Required Language:</strong> ${escapeHtml(r.language || 'Any')}</div>
         </div>
@@ -573,7 +601,7 @@ async function openMatchingModal(requestId, triggerBtn = null) {
     allVolunteers.sort((a, b) => b.score - a.score);
 
     if (countBadge) {
-      countBadge.textContent = `${allVolunteers.length} volunteer${allVolunteers.length === 1 ? '' : 's'}`;
+      countBadge.textContent = `${allVolunteers.length} interested volunteer${allVolunteers.length === 1 ? '' : 's'}`;
     }
 
     if (allVolunteers.length === 0) {
@@ -582,12 +610,12 @@ async function openMatchingModal(requestId, triggerBtn = null) {
         unifiedContainer.innerHTML = `
           <div class="empty-state" style="padding: 2rem 1.5rem; background: var(--color-surface); border: 1.5px dashed var(--color-border); border-radius: var(--radius-md); text-align: center;">
             <p style="font-size: 1.05rem; font-weight: 700; color: var(--color-espresso); margin-bottom: 0.5rem;">
-              ${isReplacementMode ? 'No eligible replacement volunteers currently available.' : 'No suitable volunteers currently available for this examination.'}
+              ${isReplacementMode ? 'No eligible replacement volunteers currently available.' : 'No volunteers have expressed interest for this opportunity yet.'}
             </p>
             <p style="color: var(--color-text-secondary); font-size: 0.9rem; max-width: 520px; margin: 0 auto; line-height: 1.5;">
               ${isReplacementMode
-                ? 'Volunteers who previously withdrew from this request are strictly excluded from replacement matching. The request remains pending for replacement until another eligible volunteer expresses interest.'
-                : `Volunteers must express interest for this examination (${escapeHtml(r.examination.name)}) to appear in the matching list.`}
+                ? 'Volunteers who previously withdrew from this request are strictly excluded from replacement matching. The request remains open until another eligible volunteer expresses interest.'
+                : 'Open requests are shown to volunteers in redacted form (Request ID, Location, Language, Date/Time Slot). Once a volunteer expresses interest, they appear here for your approval or rejection.'}
             </p>
           </div>`;
       }
@@ -604,6 +632,13 @@ async function openMatchingModal(requestId, triggerBtn = null) {
             confirmPropose(btn.dataset.volId, isOverride, btn);
           });
         });
+
+        unifiedContainer.querySelectorAll('.reject-interest-btn').forEach((btn) => {
+          btn.addEventListener('click', async (e) => {
+            e.preventDefault();
+            await handleRejectVolunteerInterest(requestId, btn.dataset.volId, btn.dataset.interestId, btn);
+          });
+        });
       }
     }
   } catch (err) {
@@ -613,17 +648,20 @@ async function openMatchingModal(requestId, triggerBtn = null) {
 }
 
 function renderUnifiedVolunteerCard(v, req, venueConfirmed) {
-  const m = v.compatibility?.matrix || {};
-  const isOverlapping = v.hasBlockingFailure && v.blockingReason && v.blockingReason.toLowerCase().includes('overlap');
-  const isHardFailure = isOverlapping;
-  const isPendingReview = v.needsReview || !v.isVerified;
+  const c = v.criteria || {};
+  const langCrit = c.language || {};
+  const locCrit = c.location || {};
+  const slotCrit = c.slotAvailability || {};
+
+  const isHardFailure = Boolean(v.hasBlockingFailure || slotCrit.hasConflict);
+  const isPendingReview = Boolean(v.needsReview || !v.isVerified);
 
   let btnDisabled = false;
   let btnTitle = '';
 
   if (!venueConfirmed) {
     btnDisabled = true;
-    btnTitle = 'Please confirm the examination venue before proposing a volunteer.';
+    btnTitle = 'Please confirm the examination venue before approving a volunteer.';
   } else if (isHardFailure) {
     btnDisabled = true;
     btnTitle = v.blockingReason || 'Hard eligibility failure: overlapping confirmed assignment.';
@@ -636,7 +674,7 @@ function renderUnifiedVolunteerCard(v, req, venueConfirmed) {
           <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
             <h4 style="margin: 0; font-size: 1.15rem; font-family: var(--font-display); font-weight: 800; color: var(--color-espresso);">${escapeHtml(v.volunteerName)}</h4>
             <span class="badge ${v.isVerified ? 'badge--green' : 'badge--yellow'}">${escapeHtml(v.verificationStatus || (v.isVerified ? 'VERIFIED' : 'PENDING'))}</span>
-            <span class="badge badge--teal" style="font-size: 0.75rem;"><svg class="icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg> Expressed Interest</span>
+            <span class="badge badge--amber" style="font-size: 0.75rem;">Interested (Pending Approval)</span>
           </div>
           <div style="font-size: 0.85rem; color: var(--color-text-secondary); margin-top: 0.35rem; display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
             <span><strong style="color: var(--color-text);">Mobile:</strong> ${escapeHtml(v.volunteerMobile)}</span>
@@ -644,34 +682,73 @@ function renderUnifiedVolunteerCard(v, req, venueConfirmed) {
             <span><strong style="color: var(--color-text);">City:</strong> ${escapeHtml(v.volunteerCity)}</span>
           </div>
         </div>
-        <div style="text-align: right; min-width: 90px;">
+        <div style="text-align: right; min-width: 110px;">
           <div style="font-size: 1.45rem; font-weight: 800; color: var(--color-primary); line-height: 1;">${v.score}%</div>
-          <span style="font-size: 0.72rem; text-transform: uppercase; font-weight: 700; color: var(--color-text-muted); letter-spacing: 0.04em;">Compatibility</span>
+          <span style="font-size: 0.7rem; text-transform: uppercase; font-weight: 700; color: var(--color-text-muted); letter-spacing: 0.04em;">Allowed Criteria Fit</span>
         </div>
       </div>
 
-      <!-- Compatibility Comparison Matrix -->
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.5rem; margin: 0.85rem 0; background: var(--color-surface-2); padding: 0.75rem 1rem; border-radius: var(--radius-sm); border: 1px solid var(--color-border); font-size: 0.825rem;">
-        <div><strong>Exam Match:</strong> <span style="color: var(--color-success); font-weight: 600;"><svg class="icon" aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg> Same Exam</span></div>
-        <div><strong>Schedule:</strong> <span style="${m.timeMatch ? 'color: var(--color-success); font-weight: 600;' : ''}">${m.timeMatch ? '<svg class="icon" aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg> Compatible' : 'General'}</span></div>
-        <div><strong>Location:</strong> <span style="${m.locationMatch ? 'color: var(--color-success); font-weight: 600;' : ''}">${m.locationMatch ? '<svg class="icon" aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg> Same City' : 'Travel'}</span></div>
-        <div><strong>Language:</strong> <span style="${m.languageMatch ? 'color: var(--color-success); font-weight: 600;' : ''}">${m.languageMatch ? '<svg class="icon" aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg> Match' : 'Other'}</span></div>
+      <!-- Strictly 3-Factor Compatibility Comparison Matrix -->
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.75rem; margin: 0.85rem 0; background: var(--color-surface-2); padding: 0.85rem 1rem; border-radius: var(--radius-sm); border: 1px solid var(--color-border); font-size: 0.825rem;">
+        <div>
+          <div style="display: flex; justify-content: space-between;">
+            <strong>Language:</strong>
+            <span style="color: ${langCrit.compatible ? 'var(--color-success)' : 'var(--color-error)'}; font-weight: 700;">${langCrit.compatible ? 'Compatible' : 'Incompatible'}</span>
+          </div>
+          <div style="font-size: 0.76rem; color: var(--color-text-muted); margin-top: 0.2rem;">${escapeHtml(langCrit.reason || '')}</div>
+        </div>
+        <div>
+          <div style="display: flex; justify-content: space-between;">
+            <strong>Location:</strong>
+            <span style="color: ${locCrit.compatible ? 'var(--color-success)' : 'var(--color-error)'}; font-weight: 700;">${locCrit.compatible ? 'Compatible' : 'Incompatible'}</span>
+          </div>
+          <div style="font-size: 0.76rem; color: var(--color-text-muted); margin-top: 0.2rem;">${escapeHtml(locCrit.reason || '')}</div>
+        </div>
+        <div>
+          <div style="display: flex; justify-content: space-between;">
+            <strong>Slot &amp; Conflicts:</strong>
+            <span style="color: ${slotCrit.hasConflict ? 'var(--color-error)' : (slotCrit.compatible ? 'var(--color-success)' : 'var(--color-ochre)')}; font-weight: 700;">${slotCrit.hasConflict ? 'Blocked' : (slotCrit.compatible ? 'Available' : 'Incompatible')}</span>
+          </div>
+          <div style="font-size: 0.76rem; color: var(--color-text-muted); margin-top: 0.2rem;">${escapeHtml(slotCrit.reason || '')}</div>
+        </div>
       </div>
 
       <div style="font-size: 0.85rem; color: var(--color-text-secondary); margin-bottom: 0.5rem; line-height: 1.45;">
-        <div><strong style="color: var(--color-text);">Languages:</strong> ${escapeHtml(v.languages.join(', ') || '—')} &nbsp;|&nbsp; <strong style="color: var(--color-text);">Subjects:</strong> ${escapeHtml(v.subjects.join(', ') || 'General')}</div>
-        ${v.hasExperience ? '<div style="color: var(--color-success); margin-top: 0.35rem; font-weight: 600; display: flex; align-items: center; gap: 0.35rem;"><svg class="icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg> Has prior examination scribe experience</div>' : ''}
+        <div><strong style="color: var(--color-text);">Volunteer Languages:</strong> ${escapeHtml((v.languages || []).join(', ') || '—')}</div>
         ${v.blockingReason ? `<div style="color: var(--color-error); font-weight: 600; margin-top: 0.35rem;">${escapeHtml(v.blockingReason)}</div>` : ''}
-        ${!v.isVerified ? `<div style="color: var(--color-ochre); font-size: 0.825rem; font-weight: 600; margin-top: 0.35rem;">Verification Pending: Administrative justification will be required upon proposal.</div>` : ''}
+        ${!v.isVerified ? `<div style="color: var(--color-ochre); font-size: 0.825rem; font-weight: 600; margin-top: 0.35rem;">Verification Pending: Administrative override justification required to approve.</div>` : ''}
       </div>
 
       <div style="display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; padding-top: 0.85rem; border-top: 1px solid var(--color-border); margin-top: 0.75rem; flex-wrap: wrap;">
-        ${!venueConfirmed ? '<span style="font-size: 0.8rem; color: var(--color-error); font-weight: 600;">Venue must be confirmed before proposing</span>' : ''}
-        <button type="button" class="btn btn--primary btn--sm propose-btn" data-vol-id="${v.volunteerId}" data-is-override="${isPendingReview ? 'true' : 'false'}" ${btnDisabled ? `disabled title="${escapeHtml(btnTitle)}"` : ''}>
-          Proceed with Volunteer &rarr;
+        ${!venueConfirmed ? '<span style="font-size: 0.8rem; color: var(--color-error); font-weight: 600; margin-right: auto;">Confirm venue above before approving</span>' : ''}
+        <button type="button" class="btn btn--danger btn--sm reject-interest-btn" data-vol-id="${escapeHtml(v.volunteerId)}" data-interest-id="${escapeHtml(v.interestId || '')}">
+          Reject Interest
+        </button>
+        <button type="button" class="btn btn--primary btn--sm propose-btn" data-vol-id="${escapeHtml(v.volunteerId)}" data-interest-id="${escapeHtml(v.interestId || '')}" data-is-override="${isPendingReview ? 'true' : 'false'}" ${btnDisabled ? `disabled title="${escapeHtml(btnTitle)}"` : ''}>
+          Approve Match &rarr;
         </button>
       </div>
     </div>`;
+}
+
+async function handleRejectVolunteerInterest(requestId, volunteerId, interestId, triggerBtn) {
+  const reason = prompt('Enter reason for rejecting this volunteer match/interest (kept in audit trail):');
+  if (reason === null) return; // cancelled prompt
+
+  setLoading(triggerBtn, true, 'Rejecting…');
+  try {
+    await api.post(`/admin/requests/${encodeURIComponent(requestId)}/reject-match`, {
+      volunteerId,
+      interestId: interestId || undefined,
+      reason: reason.trim() || 'Not selected after administrative review',
+    });
+    showSuccess('Volunteer interest rejected and preserved in history. Request remains open.');
+    await openMatchingModal(requestId);
+    loadRequests();
+  } catch (err) {
+    showError(err.message || 'Failed to reject volunteer interest.');
+    setLoading(triggerBtn, false);
+  }
 }
 
 // ─── ACTION 2: Propose Match Confirmation Modal ───────────────────────────────
@@ -685,6 +762,7 @@ function confirmPropose(volunteerId, isOverride = false, triggerBtn = null) {
   if (proposeModal) {
     proposeModal.dataset.requestId = activeRequestId || '';
     proposeModal.dataset.volunteerId = volunteerId;
+    proposeModal.dataset.interestId = selectedVolunteer.interestId || '';
     proposeModal.dataset.isOverride = isOverride ? 'true' : 'false';
   }
 
@@ -706,13 +784,13 @@ function confirmPropose(volunteerId, isOverride = false, triggerBtn = null) {
       <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
         <div>
           <span style="font-size: 0.72rem; text-transform: uppercase; font-weight: 700; color: var(--color-text-muted); letter-spacing: 0.04em;">Target Examination</span>
-          <h4 style="margin: 0.15rem 0 0; color: var(--color-primary); font-family: var(--font-display); font-size: 1.15rem; font-weight: 800;">${escapeHtml(r.examination.name)}</h4>
+          <h4 style="margin: 0.15rem 0 0; color: var(--color-primary); font-family: var(--font-display); font-size: 1.15rem; font-weight: 800;">${escapeHtml(r.examinationName || r.examination?.name || 'Examination')}</h4>
         </div>
-        <span class="badge badge--blue" style="font-size: 0.75rem;">Request: ${escapeHtml(r.reference)}</span>
+        <span class="badge badge--blue" style="font-size: 0.75rem;">Request: ${escapeHtml(r.reference)} ${r.publicId ? `(${escapeHtml(r.publicId)})` : ''}</span>
       </div>
       <div class="grid grid-cols-2" style="gap: 0.75rem; font-size: 0.85rem; margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px dashed var(--color-border);">
-        <div><span style="color: var(--color-text-muted); font-size: 0.75rem; text-transform: uppercase; font-weight: 700; display: block;">Exam Date:</span> <strong style="color: var(--color-text);">${r.examination.startsOn ? formatDate(r.examination.startsOn) : 'TBD'}</strong></div>
-        <div><span style="color: var(--color-text-muted); font-size: 0.75rem; text-transform: uppercase; font-weight: 700; display: block;">Session / Time:</span> <strong style="color: var(--color-text);">${escapeHtml(r.session?.label || (r.examination.startsOn ? formatDateTime(r.examination.startsOn) : 'General Session'))}</strong></div>
+        <div><span style="color: var(--color-text-muted); font-size: 0.75rem; text-transform: uppercase; font-weight: 700; display: block;">Exam Date:</span> <strong style="color: var(--color-text);">${r.examDate || r.examination?.startsOn ? formatDate(r.examDate || r.examination?.startsOn) : 'TBD'}</strong></div>
+        <div><span style="color: var(--color-text-muted); font-size: 0.75rem; text-transform: uppercase; font-weight: 700; display: block;">Time Slot:</span> <strong style="color: var(--color-text);">${r.slotStart ? `${formatTime(r.slotStart)}${r.slotEnd ? ` – ${formatTime(r.slotEnd)}` : ''}` : escapeHtml(r.session?.label || 'Scheduled Slot')}</strong></div>
         <div><span style="color: var(--color-text-muted); font-size: 0.75rem; text-transform: uppercase; font-weight: 700; display: block;">Exam Centre Venue:</span> <strong style="color: var(--color-text);">${escapeHtml(r.venue?.centreName ? (r.venue.centreName + (r.venue.city ? ', ' + r.venue.city : '')) : (r.city || 'Exam Centre'))}</strong></div>
         <div><span style="color: var(--color-text-muted); font-size: 0.75rem; text-transform: uppercase; font-weight: 700; display: block;">Required Language:</span> <strong style="color: var(--color-text);">${escapeHtml(r.language || 'Any')}</strong></div>
       </div>
@@ -737,14 +815,14 @@ function confirmPropose(volunteerId, isOverride = false, triggerBtn = null) {
 
     <!-- Privacy Note -->
     <div style="background: rgba(30, 64, 175, 0.05); border-left: 3px solid var(--color-primary); padding: 0.75rem 1rem; border-radius: var(--radius-sm); font-size: 0.825rem; color: var(--color-text); line-height: 1.5;">
-      Upon confirmation, an invitation will be immediately delivered to the volunteer's portal with reporting details. The candidate will receive matching coordination details upon confirmation. Personal contact information remains confidential.
+      Upon approval, the scribe allocation will be confirmed with a shared Allocation ID and reporting details. Personal contact information remains confidential, and the examination name stays hidden from volunteer views.
     </div>
   `;
 
   // Pre-fill reporting details dynamically (1 hour before exam session start time)
   const repTimeInput = document.getElementById('propose-reporting-time');
   const repMeetInput = document.getElementById('propose-meeting-point');
-  const sessionStartsAt = r.session?.startsAt || r.examination?.startsOn;
+  const sessionStartsAt = r.slotStart || r.session?.startsAt || r.examination?.startsOn;
   if (repTimeInput && (!repTimeInput.value || repTimeInput.value === '08:30 AM')) {
     repTimeInput.value = computeDefaultReportingTime(sessionStartsAt);
   }
@@ -808,11 +886,12 @@ async function submitProposeMatch() {
   }
 
   [submitBtn, cancelBtn].forEach((b) => { if (b) b.disabled = true; });
-  setLoading(submitBtn, true, 'Proposing Match…');
+  setLoading(submitBtn, true, 'Approving Match…');
 
   try {
-    await api.post(`/admin/requests/${reqId}/propose-match`, {
+    await api.post(`/admin/requests/${reqId}/approve-match`, {
       volunteerId: volId,
+      interestId: proposeModal?.dataset?.interestId || selectedVolunteer?.interestId || undefined,
       note,
       isOverride,
       overrideJustification,
@@ -822,7 +901,7 @@ async function submitProposeMatch() {
     });
 
     const volName = selectedVolunteer?.volunteerName || 'Volunteer';
-    showSuccess(`Match proposed successfully! Invitation sent to ${volName}.`);
+    showSuccess(`Match approved and confirmed! ${volName} assigned with Allocation ID generated.`);
 
     // Cleanly close all modals and clear selection state
     closeAllModals();
@@ -831,7 +910,7 @@ async function submitProposeMatch() {
 
     loadRequests();
   } catch (err) {
-    showError(err.message || 'Failed to propose match.');
+    showError(err.message || 'Failed to approve match.');
   } finally {
     setLoading(submitBtn, false);
     [submitBtn, cancelBtn].forEach((b) => { if (b) b.disabled = false; });
@@ -940,7 +1019,7 @@ async function openRequestDetailModal(requestId, triggerBtn = null) {
         <div style="margin-bottom: 1.25rem;">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 0.5rem;">
             <div>
-              <h3 style="margin: 0; font-size: 1.2rem; color: var(--color-primary);">${escapeHtml(exam.name || 'Examination')}</h3>
+              <h3 style="margin: 0; font-size: 1.2rem; color: var(--color-primary);">${escapeHtml(req.examinationName || exam.name || 'Examination')}</h3>
               <p style="margin: 0.2rem 0; font-size: 0.85rem; color: var(--color-text-muted);">${escapeHtml(exam.authority || '')}</p>
             </div>
             ${renderStatusBadge(req.status)}

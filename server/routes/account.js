@@ -65,6 +65,7 @@ notificationsRouter.get(
       page,
       pageSize,
       unreadOnly,
+      redactForVolunteer: req.auth.user.role === 'VOLUNTEER',
     });
 
     ok(res, { items, unread }, pageMeta(page, pageSize, total));

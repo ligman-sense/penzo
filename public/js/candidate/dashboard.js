@@ -135,7 +135,7 @@ async function loadRecentRequests() {
     container.innerHTML = `
       <ul class="dashboard-activity-list request-list" aria-label="Active scribe requests">
         ${requests.slice(0, 4).map(r => {
-          const examName = r.examination?.name || r.examination?.title || 'Unknown Exam';
+          const examName = r.examinationName || r.examination?.name || r.examination?.title || 'Unknown Exam';
           const authority = r.examination?.authority || '';
           const examDate = formatDate(r.session?.startsAt || r.examination?.startsOn);
           const submittedDate = formatDate(r.createdAt);

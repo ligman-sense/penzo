@@ -33,7 +33,7 @@
     <nav class="sidebar" aria-label="Volunteer Navigation">
       <ul class="sidebar-nav">
         <li><a href="/volunteer/dashboard.html" class="sidebar-link active" aria-current="page">Dashboard</a></li>
-        <li><a href="/volunteer/examinations.html" class="sidebar-link">Browse Examinations</a></li>
+        <li><a href="/volunteer/opportunities.html" class="sidebar-link">Open Opportunities</a></li>
         <li><a href="/volunteer/interests.html" class="sidebar-link">My Interests</a></li>
         <li><a href="/volunteer/availability.html" class="sidebar-link">My Availability</a></li>
         <li><a href="/volunteer/commitments.html" class="sidebar-link">Commitments</a></li>
@@ -65,6 +65,20 @@
       <!-- Stats Grid -->
       <div id="stats-container" class="grid grid-cols-4" style="margin-bottom: 2.5rem;">
         <div class="stat-card"><span class="stat-card__label">Loading...</span></div>
+      </div>
+
+      <!-- Open Candidate Requests (Redacted Opportunities) -->
+      <div class="card" style="margin-bottom: 2rem;">
+        <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 0.75rem;">
+            <h3 style="margin: 0;">Open Scribe Opportunities</h3>
+            <span id="dashboard-open-count-badge" class="badge badge--teal" style="font-size: 0.78rem;">0 Open</span>
+          </div>
+          <a href="/volunteer/opportunities.html" class="btn btn--ghost btn--sm">View all</a>
+        </div>
+        <div id="open-opportunities-container" class="card-body">
+          <p>Loading open opportunities...</p>
+        </div>
       </div>
 
       <!-- Two-column section: Registered Interests & Confirmed Commitments -->
