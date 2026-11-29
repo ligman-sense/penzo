@@ -4,26 +4,39 @@ require('dotenv').config();
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isProd = nodeEnv === 'production';
+const isVercel = Boolean(process.env.VERCEL);
 
 // In production, ensure critical secrets are not using default development fallbacks
 let sessionSecret = process.env.SESSION_SECRET;
+let configError = null;
 if (!sessionSecret) {
   if (isProd) {
+    const msg =
+      'SESSION_SECRET environment variable is required in production. Please generate a secure 32+ character random string and set SESSION_SECRET in your hosting provider dashboard.';
     console.error('\n================================================================================');
-    console.error('[FATAL CONFIG ERROR] SESSION_SECRET environment variable is required in production.');
-    console.error('Please generate a secure 32+ character random string and set SESSION_SECRET in your hosting provider dashboard.');
+    console.error(`[FATAL CONFIG ERROR] ${msg}`);
     console.error('Generate with: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"');
     console.error('================================================================================\n');
-    process.exit(1);
+    if (isVercel) {
+      configError = msg;
+      sessionSecret = '';
+    } else {
+      process.exit(1);
+    }
   } else {
     sessionSecret = 'dev-secret-not-for-production-use-replace-me';
   }
 } else if (isProd && sessionSecret.includes('dev-secret')) {
+  const msg =
+    'Default development SESSION_SECRET detected in production. Please replace SESSION_SECRET with a strong, random production secret.';
   console.error('\n================================================================================');
-  console.error('[FATAL CONFIG ERROR] Default development SESSION_SECRET detected in production.');
-  console.error('Please replace SESSION_SECRET with a strong, random production secret.');
+  console.error(`[FATAL CONFIG ERROR] ${msg}`);
   console.error('================================================================================\n');
-  process.exit(1);
+  if (isVercel) {
+    configError = msg;
+  } else {
+    process.exit(1);
+  }
 }
 
 // In production, MONGODB_URI must not default to local without clear warning
@@ -37,18 +50,23 @@ if (!mongoUri) {
   }
 }
 
-const appUrl = (process.env.APP_URL || '').replace(/\/+$/, '');
+const vercelHost = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '';
+const appUrl = (process.env.APP_URL || (isVercel && vercelHost ? `https://${vercelHost}` : '')).replace(/\/+$/, '');
 
 const env = {
   NODE_ENV: nodeEnv,
+  IS_VERCEL: isVercel,
+  CONFIG_ERROR: configError,
   PORT: parseInt(process.env.PORT || '3000', 10),
   APP_URL: appUrl,
   MONGODB_URI: mongoUri,
   SESSION_SECRET: sessionSecret,
   SESSION_TTL_HOURS: parseInt(process.env.SESSION_TTL_HOURS || '12', 10),
   ADMIN_SESSION_TTL_HOURS: parseInt(process.env.ADMIN_SESSION_TTL_HOURS || '8', 10),
-  TRUST_PROXY: process.env.TRUST_PROXY || (isProd ? '1' : '0'),
-  ENABLE_BACKGROUND_SCHEDULER: process.env.ENABLE_BACKGROUND_SCHEDULER !== 'false',
+  TRUST_PROXY: process.env.TRUST_PROXY || (isProd || isVercel ? '1' : '0'),
+  ENABLE_BACKGROUND_SCHEDULER: isVercel
+    ? process.env.ENABLE_BACKGROUND_SCHEDULER === 'true'
+    : process.env.ENABLE_BACKGROUND_SCHEDULER !== 'false',
   OTP_PROVIDER: process.env.OTP_PROVIDER || 'development',
   OTP_TTL_SECONDS: parseInt(process.env.OTP_TTL_SECONDS || '300', 10),
   OTP_MAX_VERIFY_ATTEMPTS: parseInt(process.env.OTP_MAX_VERIFY_ATTEMPTS || '5', 10),

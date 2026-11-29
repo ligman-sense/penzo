@@ -55,8 +55,11 @@ function isDBConnected() {
   return mongoose.connection.readyState === 1;
 }
 
+let connectPromise = null;
+
 // Setup connection lifecycle event handlers once
 mongoose.connection.on('disconnected', () => {
+  connectPromise = null;
   console.warn('[DB] Mongoose connection lost. Awaiting automatic reconnection...');
 });
 mongoose.connection.on('reconnected', () => {
@@ -68,8 +71,17 @@ mongoose.connection.on('error', (err) => {
 
 /**
  * Connect to MongoDB with timeout resilience, retries, and clear startup failure reporting.
+ * Caches in-flight connection promises for serverless reuse.
  */
 async function connectDB(options = {}) {
+  if (isDBConnected()) {
+    return mongoose.connection;
+  }
+
+  if (connectPromise) {
+    return connectPromise;
+  }
+
   const { exitOnError = true, timeoutMS = 15000, maxRetries = 3 } = options;
   const validation = validateMongoUri(env.MONGODB_URI);
 
@@ -89,40 +101,45 @@ async function connectDB(options = {}) {
     throw new Error(validation.message);
   }
 
-  let attempt = 0;
-  while (attempt < maxRetries) {
-    attempt++;
-    try {
-      if (attempt > 1) {
-        console.log(`[DB] Connection retry ${attempt}/${maxRetries} to MongoDB...`);
-      }
-      const conn = await mongoose.connect(validation.uri, {
-        serverSelectionTimeoutMS: timeoutMS,
-        maxPoolSize: 10,
-        socketTimeoutMS: 45000,
-      });
-      console.log('MongoDB connected:', maskMongoUri(validation.uri));
-      return conn;
-    } catch (err) {
-      const isLastAttempt = attempt >= maxRetries;
-      const errorMsg = `[DB CONNECTION FAILED] Attempt ${attempt}/${maxRetries} to connect to ${maskMongoUri(
-        validation.uri
-      )} failed after ${timeoutMS}ms. Error: ${err.message}`;
-      console.error(errorMsg);
-
-      if (isLastAttempt) {
-        if (exitOnError) {
-          process.exit(1);
+  connectPromise = (async () => {
+    let attempt = 0;
+    while (attempt < maxRetries) {
+      attempt++;
+      try {
+        if (attempt > 1) {
+          console.log(`[DB] Connection retry ${attempt}/${maxRetries} to MongoDB...`);
         }
-        throw new Error(errorMsg);
-      }
+        const conn = await mongoose.connect(validation.uri, {
+          serverSelectionTimeoutMS: timeoutMS,
+          maxPoolSize: 10,
+          socketTimeoutMS: 45000,
+        });
+        console.log('MongoDB connected:', maskMongoUri(validation.uri));
+        return conn;
+      } catch (err) {
+        const isLastAttempt = attempt >= maxRetries;
+        const errorMsg = `[DB CONNECTION FAILED] Attempt ${attempt}/${maxRetries} to connect to ${maskMongoUri(
+          validation.uri
+        )} failed after ${timeoutMS}ms. Error: ${err.message}`;
+        console.error(errorMsg);
 
-      // Exponential backoff between retries (2s, 4s)
-      const delayMs = attempt * 2000;
-      console.log(`[DB] Retrying in ${delayMs / 1000}s...`);
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
+        if (isLastAttempt) {
+          connectPromise = null;
+          if (exitOnError) {
+            process.exit(1);
+          }
+          throw new Error(errorMsg);
+        }
+
+        // Exponential backoff between retries (2s, 4s)
+        const delayMs = attempt * 2000;
+        console.log(`[DB] Retrying in ${delayMs / 1000}s...`);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
     }
-  }
+  })();
+
+  return connectPromise;
 }
 
 module.exports = {
