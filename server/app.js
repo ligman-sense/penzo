@@ -7,7 +7,8 @@ const cookieParser = require('cookie-parser');
 const morgan = require('morgan');
 const path = require('path');
 const env = require('./config/env');
-const { isDBConnected } = require('./config/database');
+const { isDBConnected, connectDB } = require('./config/database');
+const { bootstrapAdminIfNeeded } = require('./services/adminAuthService');
 const { attachSession, originGuard, isTrustedOrigin } = require('./middleware/auth');
 const { apiRouter } = require('./routes');
 const { errorHandler } = require('./middleware/errorHandler');
@@ -134,4 +135,76 @@ function createApp() {
   return app;
 }
 
-module.exports = { createApp };
+let cachedServerlessApp = null;
+let bootstrapPromise = null;
+
+function sendJson(res, statusCode, payload) {
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify(payload));
+}
+
+async function ensureServerlessReady() {
+  if (!isDBConnected()) {
+    await connectDB({ exitOnError: false, maxRetries: 2, timeoutMS: 8000 });
+  }
+  if (!bootstrapPromise) {
+    bootstrapPromise = bootstrapAdminIfNeeded().catch((err) => {
+      bootstrapPromise = null;
+      console.warn('[BOOTSTRAP WARNING] Could not auto-bootstrap administrator:', err.message);
+    });
+  }
+  await bootstrapPromise;
+}
+
+/**
+ * Default Express/serverless request handler exported for Vercel,
+ * while keeping named export `createApp` for server/server.js and test suites.
+ */
+async function handler(req, res) {
+  const reqPath = (req.url || '').split('?')[0];
+  const isApiRoute = reqPath.startsWith('/api/');
+  const isHealthCheck = reqPath === '/health' || reqPath === '/api/health';
+
+  if (env.CONFIG_ERROR && (isApiRoute || isHealthCheck)) {
+    return sendJson(res, 500, {
+      success: false,
+      error: {
+        code: 'CONFIG_ERROR',
+        message: env.CONFIG_ERROR,
+      },
+    });
+  }
+
+  const hasSessionCookie =
+    typeof req.headers?.cookie === 'string' &&
+    (req.headers.cookie.includes('penzo_session') || req.headers.cookie.includes('penzo_admin_session'));
+
+  if (isApiRoute && !isHealthCheck) {
+    try {
+      await ensureServerlessReady();
+    } catch (err) {
+      return sendJson(res, 503, {
+        success: false,
+        error: {
+          code: 'DATABASE_UNAVAILABLE',
+          message: err.message || 'Database connection failed.',
+        },
+      });
+    }
+  } else if (isHealthCheck || hasSessionCookie) {
+    try {
+      await ensureServerlessReady();
+    } catch (_) {
+      // Allow /health to report 503 degraded and static HTML pages to still render
+    }
+  }
+
+  if (!cachedServerlessApp) {
+    cachedServerlessApp = createApp();
+  }
+  return cachedServerlessApp(req, res);
+}
+
+handler.createApp = createApp;
+module.exports = handler;
